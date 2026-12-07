@@ -513,7 +513,6 @@ type agentsState struct {
 	done    map[string]bool     // the first-connection needs the person answered
 	left    map[string]leftCard // by agent, its card that went unanswered, for its next one
 	sorted  appsSorted          // the phones' apps in the order the list shows them
-	rm      agentRemoval        // Remove (removeagent.go)
 }
 
 func (s *agentsState) load(a *app) {
@@ -727,9 +726,6 @@ func (a *app) settingsAgents(c *mg.Context) {
 							}
 						}
 					}
-					if r.known && r.state != "waiting" {
-						a.removeAgentButton(c, r.name)
-					}
 				})
 				if st.editing == r.name && canScope {
 					mg.Column(c).Gap(8).Padding(0, 0, 0, 44).Children(func() {
@@ -756,7 +752,6 @@ func (a *app) settingsAgents(c *mg.Context) {
 			})
 		}
 	})
-	a.removeAgentDialog(c)
 	if !canList {
 		mg.Text(c, locales.SettingsAgentsUnlisted()).FontSize(fsCaption).TextColor(p.ink3)
 	}

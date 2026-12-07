@@ -33,10 +33,9 @@ type Options struct {
 	Video bool
 	// TrustNewAgents skips the first-connection approval.
 	TrustNewAgents bool
-	// ApprovalTimeout, NewAgentTimeout and MaxBlock as in gateway.Options;
-	// 0 keeps theirs.
-	ApprovalTimeout, NewAgentTimeout, MaxBlock time.Duration
-	Logger                                     *slog.Logger
+	// ApprovalTimeout and MaxBlock as in gateway.Options; 0 keeps theirs.
+	ApprovalTimeout, MaxBlock time.Duration
+	Logger                    *slog.Logger
 }
 
 // World is the gateway and its phones.
@@ -68,7 +67,7 @@ func New(opt Options) (*World, error) {
 	}
 	g, err := gateway.New(gateway.Options{
 		Providers: providers, DataDir: opt.DataDir, Policy: pol, Logger: log,
-		TrustNewAgents: opt.TrustNewAgents, ApprovalTimeout: opt.ApprovalTimeout, NewAgentTimeout: opt.NewAgentTimeout, MaxBlock: opt.MaxBlock,
+		TrustNewAgents: opt.TrustNewAgents, ApprovalTimeout: opt.ApprovalTimeout, MaxBlock: opt.MaxBlock,
 		DiscoverEvery: 500 * time.Millisecond,
 	})
 	if err != nil {

@@ -396,38 +396,14 @@ func (g *Gateway) Decide(needID string, d Decision, note string) error {
 		case TakeOver:
 			return g.TakeOver(info.Binding.Device)
 		case Deny:
-			g.mu.Lock()
-			dev := g.devices[info.Binding.Device]
-			var l *lease
-			if dev != nil && dev.lease != nil && dev.lease.id == info.Binding.Lease {
-				l = dev.lease
-			}
-			g.mu.Unlock()
-			if l == nil {
-				return g.decide(needID, approval.Deny, note)
-			}
-			if err := g.answerHandoff(l, needID, approval.Deny, note); err != nil {
-				return ErrUnknownNeed
-			}
-			return nil
+			return g.decide(needID, approval.Deny, note)
 		}
 		return g.HandBack(info.Binding.Device, note)
 	case approval.KindAgent:
 		if d == TakeOver {
 			dec = approval.Deny
 		}
-		if err := g.decide(needID, dec, note); err != nil {
-			return err
-		}
-		// Allowed from now on, not only once a call picks up the answer:
-		// an agent that ended its turn, as one in a chat does, may come
-		// back after the answer was kept for it (approval.Options.Keep),
-		// and is then let in without asking again. A scope the client set
-		// right before (SetAgentScope) stays.
-		if dec.Allows() {
-			g.allowAgent(AgentInfo{Name: info.Agent})
-		}
-		return nil
+		return g.decide(needID, dec, note)
 	}
 	if d == TakeOver {
 		if info.Rule == recordingsRule {
@@ -547,7 +523,7 @@ func (g *Gateway) takeOver(d *device, byInput bool) {
 		g.noteWorkLocked(d)
 		if l != nil {
 			l.tookOverSeen = false
-			l.answer = nil
+			l.handedBack, l.handBackNote = false, ""
 			l.task.state = TaskPaused
 			g.recordTaskLocked(l.task)
 		}
@@ -608,14 +584,12 @@ func (g *Gateway) HandBack(deviceID, note string) error {
 		}
 	}
 	if len(handoffs) == 0 {
-		// The agent's next phone_handoff returns at once, with the note.
-		l.answer = &handoffAnswer{note: note}
-		l.lastUsed = time.Now()
+		l.handedBack, l.handBackNote = true, note
 	}
 	g.wakeLocked(d)
 	g.mu.Unlock()
 	for _, id := range handoffs {
-		_ = g.answerHandoff(l, id, approval.AllowOnce, note)
+		_ = g.approvals.Decide(id, approval.AllowOnce, note)
 	}
 	g.emit(Event{Kind: EventDevices, DeviceID: d.id})
 	g.emit(Event{Kind: EventTasks, DeviceID: d.id, TaskID: l.task.id})
@@ -990,8 +964,7 @@ type AgentView struct {
 	Scope    Scope
 }
 
-// Agents lists the agents that connected, but not those the person removed
-// (RemoveAgent) unless they allowed them again.
+// Agents lists the agents that connected.
 func (g *Gateway) Agents(ctx context.Context) ([]AgentView, error) {
 	seen := map[string]bool{}
 	var out []AgentView
@@ -1007,19 +980,13 @@ func (g *Gateway) Agents(ctx context.Context) ([]AgentView, error) {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	kept := out[:0]
-	for _, a := range out {
+	for i, a := range out {
 		if st, ok := g.agents[a.Name]; ok {
-			if st.gone() {
-				continue // removed: its row is being deleted
-			}
-			a.Approved, a.Scope = st.approved, st.scope
+			out[i].Approved, out[i].Scope = st.approved, st.scope
 		}
-		kept = append(kept, a)
 	}
-	out = kept
 	for name, st := range g.agents {
-		if !seen[name] && !st.gone() {
+		if !seen[name] {
 			out = append(out, AgentView{Name: name, Approved: st.approved, Scope: st.scope})
 		}
 	}

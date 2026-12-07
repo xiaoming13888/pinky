@@ -443,17 +443,7 @@ func (g *Gateway) hideStateOf(d *device) *hideState {
 
 // appIndex returns the display name of each app id and whether a display
 // name is a blocked app's, from the phone's apps, listed again in the
-// background when the list is old.
-//
-// The first call waits for the list: on the first read that shows
-// notifications or a system screen that may show an app's card
-// (hideBlocked), which may be phone_connect's first. It takes the list the
-// driver has at once (appsNow) where there is one: an iPhone's as it was
-// read last, where Apps would first read it again once it is 30 s old,
-// seconds over Wi-Fi. When that took longer than hideAppsTimeout, the
-// index stayed empty for hideAppsMaxAge, and blocked apps that only the
-// list ties to the names on screen went unhidden. The list served at once
-// counts as old, and is read again (Apps) in the background straight away.
+// background when the list is old. The first call waits for the list.
 func (g *Gateway) appIndex(ctx context.Context, hs *hideState, dev driver.Device) (name func(string) string, blockedName func(string) bool) {
 	hs.mu.Lock()
 	have := hs.apps != nil
@@ -464,42 +454,26 @@ func (g *Gateway) appIndex(ctx context.Context, hs *hideState, dev driver.Device
 	}
 	hs.mu.Unlock()
 	if start {
-		// load lists the apps: the first time as the driver has them at
-		// once, else as Apps has them. again says the list came from
-		// AppsNow and is to be read again; until then hs.refreshing stays
-		// set, and hs.appsAt unset.
-		load := func(ctx context.Context, first bool) (again bool) {
+		load := func(ctx context.Context) {
 			ctx, cancel := context.WithTimeout(ctx, hideAppsTimeout)
 			defer cancel()
-			var apps []driver.App
-			var err error
-			if first {
-				apps, again, err = appsNow(ctx, dev)
-			} else {
-				apps, err = dev.Apps(ctx)
-			}
+			apps, err := dev.Apps(ctx)
 			hs.mu.Lock()
 			defer hs.mu.Unlock()
+			hs.refreshing = false
 			if err != nil {
-				hs.refreshing = false
 				if hs.apps == nil {
 					hs.appsAt = time.Now() // try again later, not on every read
 					hs.apps = []driver.App{}
 				}
-				return false
+				return
 			}
-			hs.apps, hs.names = apps, nil
-			if !again {
-				hs.refreshing, hs.appsAt = false, time.Now()
-			}
-			return again
+			hs.apps, hs.appsAt, hs.names = apps, time.Now(), nil
 		}
-		again := have
-		if !have {
-			again = load(ctx, true)
-		}
-		if again {
-			go load(context.WithoutCancel(ctx), false)
+		if have {
+			go load(context.WithoutCancel(ctx))
+		} else {
+			load(ctx)
 		}
 	}
 	hs.mu.Lock()

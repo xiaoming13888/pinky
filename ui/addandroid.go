@@ -26,14 +26,10 @@ type droidState struct {
 	// this computer, to say what to try when no prompt shows.
 	waiting map[string]time.Time
 	// host is what the computer lacks for Android phones (the bundled
-	// adb's HostCheck), asked every 2 s while the steps show. hostSeq
-	// counts the adb server's restarts from Add phone
-	// (afterServerRestart), so that an answer asked for before one is
-	// dropped.
+	// adb's HostCheck), asked every 2 s while the steps show.
 	host     driver.HostCheck
 	hostAt   time.Time
 	hostBusy bool
-	hostSeq  int
 }
 
 // hostCheckLister is a gateway that says what the computer lacks for each
@@ -43,9 +39,7 @@ type hostCheckLister interface {
 }
 
 // androidHost returns what the computer lacks for Android phones, asking
-// the gateway off the UI thread every 2 s. An answer to a question asked
-// before the adb server restarted from Add phone is dropped, and the next
-// frame asks again (afterServerRestart).
+// the gateway off the UI thread every 2 s.
 func (a *app) androidHost(c *mg.Context) driver.HostCheck {
 	st := &a.droid
 	hc, ok := a.api.(hostCheckLister)
@@ -54,15 +48,9 @@ func (a *app) androidHost(c *mg.Context) driver.HostCheck {
 	}
 	if !st.hostBusy && time.Since(st.hostAt) >= 2*time.Second {
 		st.hostBusy = true
-		seq := st.hostSeq
 		go func() {
 			h := hc.HostChecks()[driver.Android]
-			a.post(func() {
-				st.hostBusy = false
-				if st.hostSeq == seq {
-					st.host, st.hostAt = h, time.Now()
-				}
-			})
+			a.post(func() { st.host, st.hostAt, st.hostBusy = h, time.Now(), false })
 		}()
 	}
 	c.After(2 * time.Second)
@@ -111,15 +99,10 @@ func (a *app) addAndroid(c *mg.Context) {
 		a.recognize(*d, run)
 	}
 	a.brandPicker(c, d)
-	// adb that does not work keeps any phone from showing up: say so first,
-	// with Restart adb server… under an adb server that cannot reach the
-	// network (adbserver.go).
+	// adb that does not work keeps any phone from showing up: say so first.
 	if h := a.androidHost(c); h.Missing != "" {
 		if words := hostWords(h.Missing, h.Detail); words != "" {
 			guideProblem(c, words, h.Detail)
-			if h.Missing == "adb_no_network" {
-				a.serverRestartAt(c, "host")
-			}
 		}
 	}
 	b := brandByID(nonEmpty(st.brand, "other"))
@@ -176,13 +159,6 @@ func (a *app) addAndroid(c *mg.Context) {
 	mg.Row(c).Gap(18).Wrap().Children(func() {
 		if linkButton(c, locales.AddPhoneOrWiFi()).Clicked() {
 			s.step = "qr"
-			s.snapshot(a)
-		}
-		// An Android 10 phone cannot pair over Wi-Fi: one switched to Wi-Fi
-		// elsewhere is reached by its address (addAddress).
-		if _, ok := a.api.(wifiConnector); ok && linkButton(c, locales.AddAndroidAddress()).Clicked() {
-			s.step = "address"
-			s.pair.formErr = ""
 			s.snapshot(a)
 		}
 		if _, ok := a.api.(tailnetter); ok && linkButton(c, locales.AddAndroidTailnet()).Clicked() {
