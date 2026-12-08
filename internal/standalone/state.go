@@ -24,10 +24,6 @@ type State struct {
 	Background bool `json:"background,omitempty"`
 	// Notices are scheduled runs to tell the person of (schedules.go).
 	Notices []Notice `json:"notices,omitempty"`
-	// Agents is the endpoint for agents on the phone, and Remote the task
-	// one of them runs (agents.go); nil without them.
-	Agents *AgentsState `json:"agents,omitempty"`
-	Remote *RemoteState `json:"remote,omitempty"`
 }
 
 // ComputerState is Pinky on a computer while it holds the phone: the
@@ -163,13 +159,6 @@ func (c *Core) State() State {
 	if ok {
 		st.Background = c.G.Background(d.Info.ID)
 	}
-	if c.local != nil {
-		a := c.local.state()
-		st.Agents = &a
-		if ok {
-			st.Remote = remoteTask(c.G.Tasks(), d.Info.ID)
-		}
-	}
 	if cl := c.opt.Claims; cl != nil {
 		if task, stoppable, held := cl.Computer(); held {
 			st.Computer = &ComputerState{Task: task, Stoppable: stoppable}
@@ -195,9 +184,7 @@ func (c *Core) State() State {
 	}
 	st.Needs = []Need{}
 	for _, n := range c.G.Needs() {
-		// An agent's first connection names no phone: the person allows
-		// it here too.
-		if ok && n.DeviceID != d.Info.ID && n.DeviceID != "" {
+		if ok && n.DeviceID != d.Info.ID {
 			continue
 		}
 		need := Need{ID: n.ID, Kind: string(n.Kind), Title: n.Title, Detail: n.Detail, App: n.App, Rule: n.Rule,
