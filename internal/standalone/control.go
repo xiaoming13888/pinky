@@ -52,8 +52,7 @@ import (
 // empty when messages wait.
 //
 // display.go has the commands of background displays (shell, video,
-// takeover, handback, touch), and agents.go those of agents on the phone
-// (agents).
+// takeover, handback, touch).
 //
 // Any command may name the language Pinky's screens show, "locale":
 // "zh-Hans", "ja" or "en"; the state and the history then say the
@@ -122,8 +121,6 @@ type reply struct {
 	Upcoming  []int64             `json:"upcoming,omitempty"`
 	// Memories answers the notes' commands, empty or not.
 	Memories *[]MemoryState `json:"memories,omitempty"`
-	// Token answers the agents command (agents.go).
-	Token string `json:"token,omitempty"`
 }
 
 // maxLine bounds a command: pilot.MaxImages pictures in base64, and room
@@ -294,8 +291,6 @@ func (c *Core) handle(r request) reply {
 		err = c.Continue(r.Text, r.Key)
 	case "shell":
 		err = c.shell(r)
-	case "agents":
-		return c.agents(r)
 	case "takeover":
 		err = c.TakeOver()
 	case "handback":
