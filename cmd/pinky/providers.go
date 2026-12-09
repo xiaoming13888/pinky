@@ -120,8 +120,11 @@ func newAndroidProvider(log *slog.Logger) (driver.Provider, error) {
 		Logf: func(format string, args ...any) {
 			log.Debug(fmt.Sprintf(format, args...), "platform", "android")
 		},
-		// What the driver did to the adb server (it stopped one of
-		// Pinky's that could not reach the network) belongs in the log.
+		// What the driver did to the adb server belongs in the log (it
+		// stopped one that could not reach the network, Pinky's or one
+		// that no phone and no other program used, or left another
+		// program's running), and so does what each install, update and
+		// reinstall of Pinky on the phone did.
 		Infof: func(format string, args ...any) {
 			log.Info(fmt.Sprintf(format, args...), "platform", "android")
 		},
@@ -140,7 +143,9 @@ func newIOSProvider(log *slog.Logger) (driver.Provider, error) {
 	p.Only = onlyDevices()
 	// On Linux and Windows, Pinky finds iPhones on Wi-Fi itself: the
 	// system's usbmuxd lists them there not at all, or only while they are
-	// on a cable too.
+	// on a cable too. On macOS it does so only for an iPhone whose own
+	// Personal Hotspot the Mac is on, where Apple's usbmuxd does not reach
+	// it.
 	p.WiFiMux = true
 	if dirs, err := api.DefaultDirs(); err == nil {
 		// Where Pinky looks for Apple's developer disk image before Xcode's.
@@ -280,6 +285,10 @@ func (p *onlyProvider) allow(id string) {
 	p.mu.Unlock()
 }
 
+// MayUse reports whether Pinky may use the phone: the gateway gives the
+// others it has records of no cards at start (gateway.limitedProvider).
+func (p *onlyProvider) MayUse(id string) bool { return p.allowed(id) }
+
 func (p *onlyProvider) List(ctx context.Context) ([]driver.Info, error) {
 	infos, err := p.Provider.List(ctx)
 	out := infos[:0]
@@ -296,6 +305,32 @@ func (p *onlyProvider) Open(ctx context.Context, id string) (driver.Device, erro
 		return nil, fmt.Errorf("%s is not in PINKY_DEVICES: %w", id, driver.ErrNotFound)
 	}
 	return p.Provider.Open(ctx, id)
+}
+
+func (p *onlyProvider) CanInstallHelper() bool {
+	h, ok := p.Provider.(driver.HelperInstaller)
+	return ok && h.CanInstallHelper()
+}
+
+func (p *onlyProvider) InstallHelper(ctx context.Context, id, team string, progress func(driver.HelperStep)) error {
+	h, ok := p.Provider.(driver.HelperInstaller)
+	if !ok {
+		return driver.ErrUnsupported
+	}
+	if id == "" {
+		phones, err := p.List(ctx)
+		if err != nil {
+			return err
+		}
+		if len(phones) != 1 {
+			return &driver.HelperInstallError{Fix: driver.HelperFixPhone, Err: errors.New("connect one allowed iPhone or select it in Pinky")}
+		}
+		id = phones[0].ID
+	}
+	if !p.allowed(id) {
+		return driver.ErrNotFound
+	}
+	return h.InstallHelper(ctx, id, team, progress)
 }
 
 // onlyPairer is an onlyProvider whose provider pairs phones over Wi-Fi: it
@@ -418,6 +453,17 @@ func (p *onlyPairer) TrustPhone(ctx context.Context, id string) error {
 	return t.TrustPhone(ctx, id)
 }
 
+// RestartServer passes on the person's restart of the adb server
+// (driver.ServerRestarter), which they asked for knowing that every phone
+// on it disconnects for a moment, also those Pinky may not use.
+func (p *onlyPairer) RestartServer(ctx context.Context) error {
+	r, ok := p.pairer.(driver.ServerRestarter)
+	if !ok {
+		return fmt.Errorf("restarting the adb server: %w", driver.ErrUnsupported)
+	}
+	return r.RestartServer(ctx)
+}
+
 // wifiProvider is a provider that reaches phones over Wi-Fi by itself and
 // is told which phones the person removed (iPhones).
 type wifiProvider interface {
@@ -446,6 +492,29 @@ func (p *onlyWiFi) Disconnect(ctx context.Context, id string) error {
 func (p *onlyWiFi) RestartDeviceService(ctx context.Context, reason string) error {
 	if r, ok := p.wifi.(driver.DeviceServiceRestarter); ok {
 		return r.RestartDeviceService(ctx, reason)
+	}
+	return fmt.Errorf("restarting the device service: %w", driver.ErrUnsupported)
+}
+
+// QuietRestart, AllowQuietRestart and RestartDeviceServiceQuietly pass on
+// restarts of usbmuxd without a password, when the provider can.
+func (p *onlyWiFi) QuietRestart() (supported, allowed bool) {
+	if q, ok := p.wifi.(driver.QuietDeviceServiceRestarter); ok {
+		return q.QuietRestart()
+	}
+	return false, false
+}
+
+func (p *onlyWiFi) AllowQuietRestart(ctx context.Context, on bool, reason string) error {
+	if q, ok := p.wifi.(driver.QuietDeviceServiceRestarter); ok {
+		return q.AllowQuietRestart(ctx, on, reason)
+	}
+	return fmt.Errorf("restarting the device service without a password: %w", driver.ErrUnsupported)
+}
+
+func (p *onlyWiFi) RestartDeviceServiceQuietly(ctx context.Context) error {
+	if q, ok := p.wifi.(driver.QuietDeviceServiceRestarter); ok {
+		return q.RestartDeviceServiceQuietly(ctx)
 	}
 	return fmt.Errorf("restarting the device service: %w", driver.ErrUnsupported)
 }

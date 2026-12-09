@@ -56,9 +56,9 @@ type Options struct {
 	Settings   *Settings
 	OnSettings func(old, s Settings)
 	// GatewaySettings reads again what the gateway keeps of Settings ›
-	// Safety (Preset, HideCodes, VirtualCredentials, ReadOnly and
-	// BlockedApps), which hand
-	// edits of rules.yaml and apps.yaml change while Pinky runs. since is
+	// Safety (Preset, HideCodes, VirtualCredentials, PhoneCredentials,
+	// ReadOnly and BlockedApps), which hand edits of rules.yaml and
+	// apps.yaml change while Pinky runs. since is
 	// the version of the policy it returned last, -1 at first; ok is false
 	// while the policy is still at it. The client calls it off the main
 	// thread every two seconds while Settings shows, and shows what it
@@ -83,6 +83,10 @@ type Options struct {
 	// AgentToken is the token agents present, which Settings › Agents shows
 	// for remote agents as their bearer token; empty leaves it out.
 	AgentToken string
+	// NewAgentToken makes a new agent token in place of AgentToken and
+	// returns it, when the person asks for one in Settings › Agents ›
+	// Remote agents; nil leaves the New token button out.
+	NewAgentToken func() (string, error)
 	// Telemetry counts usage and gathers feedback's diagnostics
 	// (docs/TELEMETRY.md); nil leaves out Send Feedback and the Privacy
 	// switch for usage statistics and crash reports.
@@ -117,9 +121,10 @@ type Options struct {
 	// through the web mirror (Settings › Phones › Web mirror); nil leaves
 	// it out.
 	WebApprovals WebApprovals
-	// Log writes what the client does to the app's log: the log the
-	// person's feedback carries, and the one whoever fixes a broken live
-	// picture goes on. nil writes nothing, as before.
+	// Log writes what the client does, and what failed for it (an update,
+	// a notification, the tray icon, the Stop all shortcut, FFmpeg), to
+	// the app's log: the log the person's feedback carries, and the one
+	// whoever fixes a broken live picture goes on. nil writes nothing.
 	Log *slog.Logger
 	// Pilot runs Ask Pinky, Pinky's own agent (a *pilot.Runner): the box
 	// at the top of Tasks and its part of Settings › Agents. nil leaves
@@ -170,6 +175,16 @@ type PilotUsage interface {
 	Usage(since string) []pilot.UsageRow
 }
 
+// PilotQuoting is a Pilot that continues a task with passages of Pinky's
+// reply the person quoted, as pilot.Runner.ContinueQuoting does; text may
+// be empty when quotes are not. Without it, the reply on an ended task
+// offers no Quote.
+type PilotQuoting interface {
+	ContinueQuoting(device, text string, quotes []string) error
+}
+
+var _ PilotQuoting = (*pilot.Runner)(nil)
+
 // Settings are what the Settings screen changes.
 type Settings struct {
 	Preset             int // 1: payments, messages and deletions; 2: payments only (the default, recommended); 3: every action
@@ -180,8 +195,11 @@ type Settings struct {
 	// VirtualCredentials lets agents type passwords and one-time codes on
 	// virtual phones (policy.File.VirtualCredentials).
 	VirtualCredentials bool
-	KeepDays           int
-	Record             bool
+	// PhoneCredentials lets agents type passwords and one-time codes on
+	// phones, asking the person in each app (policy.File.PhoneCredentials).
+	PhoneCredentials bool
+	KeepDays         int
+	Record           bool
 	// SmallerRecordings makes each task's recording smaller when the task
 	// ends (internal/recording.Smaller); off keeps the phone's own stream.
 	SmallerRecordings bool
@@ -403,6 +421,13 @@ type app struct {
 	sel       string // the selected phone, or allPhones
 	selShown  string // the selection the sidebar last scrolled into view
 
+	// unseen is true while the window being built isn't visible
+	// (hidden, minimized, or covered). Builds skip opening streams then,
+	// and the main window's sweep lets go of its mirrors so an unwatched
+	// iPhone can stop its stream and sleep.
+	unseen bool
+	hidAt  time.Time // when the main window last hid or minimized (mainHid)
+
 	mirrors map[string]*mirror
 	shots   map[string]*mg.Bitmap // approval screenshots by need ID
 	// An approval's screenshot shown larger: in viewer, a window beside
@@ -436,6 +461,7 @@ type app struct {
 	more     map[string]bool // the More phone controls popover, per device
 	rm       removeState     // the Remove this phone dialog (removephone.go)
 	found    foundState      // phones found on Wi-Fi: Use and Ignore on their way (wifi.go)
+	srv      serverState     // the restart of the adb server (adbserver.go)
 	toasts   []string
 
 	// control is the banner above each phone's mirror as it shows, which
@@ -477,6 +503,7 @@ type app struct {
 	early   []func()     // posts made before that
 
 	pin       pinState       // PINs for unlocking from this computer
+	uw        uwState        // unlock without asking, per phone (unlockwindow.go)
 	t         telState       // usage statistics, crash reports and feedback
 	comp      companionState // the Android companion app, per phone
 	bg        bgState        // background displays, per phone
@@ -559,8 +586,10 @@ func newApp(api gateway.API, opt Options) *app {
 	}
 	a.pin = pinState{saved: map[string]bool{}, asked: map[string]bool{}, unlocking: map[string]bool{}, later: map[string]bool{},
 		wrong: map[string]bool{}}
+	a.uw = uwState{busy: map[string]bool{}, want: map[string]bool{}, refused: map[string]bool{}}
 	a.comp = companionState{state: map[string]driver.CompanionState{}, checked: map[string]time.Time{},
-		loading: map[string]bool{}, installing: map[string]time.Time{}, err: map[string]string{}, failure: map[string]string{}, later: map[string]bool{}}
+		loading: map[string]bool{}, installing: map[string]time.Time{}, err: map[string]string{}, failure: map[string]string{}, later: map[string]bool{},
+		reinstalled: map[string]bool{}, removed: map[string]bool{}}
 	a.bg = bgState{on: map[string]bool{}, busy: map[string]bool{}, phone: map[string]string{}}
 	a.rec = recState{views: map[string]*recEntry{}}
 	a.control = map[string]controlText{}
@@ -590,7 +619,7 @@ func (a *app) ready() {
 	// as the first mirror opens.
 	if err := video.Load(); err != nil {
 		a.videoErr = err
-		log.Printf("pinky: %v", err)
+		a.logWarn("pinky: could not load FFmpeg", "err", err)
 	}
 	// Read the views before the window shows, so its first frame has the
 	// phones rather than an empty sidebar; watch keeps them current.
@@ -632,8 +661,8 @@ func (a *app) ready() {
 	})
 	// Hidden or minimized, the mirrors stop streaming; shown again, the
 	// view builds anew and opens them.
-	a.main.OnHide(a.closeMirrors)
-	a.main.OnMinimize(a.closeMirrors)
+	a.main.OnHide(a.mainHid)
+	a.main.OnMinimize(a.mainHid)
 	a.main.OnShow(a.main.Invalidate)
 	a.main.OnRestore(a.main.Invalidate)
 	a.main.OnFocus(func() { a.focused = true; a.regularApp(); a.syncPanel() })
@@ -813,6 +842,7 @@ func (a *app) afterRefresh(first bool) {
 		}
 	}
 	a.loadPINs()
+	a.noteRefusedPINs()
 	a.setAwake(a.anyRunning())
 	a.setAwayAwake(a.settings.KeepAwakeAway && a.anyAway())
 	a.updateTray()
@@ -1053,7 +1083,11 @@ func (a *app) needsOf(deviceID string) []gateway.NeedView {
 }
 
 // call runs a gateway call off the main thread, one at a time per
-// device so the person's input keeps its order, and shows its error.
+// device so the person's input keeps its order, and shows its error. The
+// toast is the report: the error goes to stderr only with PINKY_UI_DEBUG,
+// not to the app's log, since the action is named in the person's
+// language, a phone that drops fails every touch of a drag, and a
+// driver's error may quote what the person typed.
 func (a *app) call(deviceID, what string, fn func() error) {
 	a.callMu.Lock()
 	q, ok := a.callQueue[deviceID]
@@ -1069,7 +1103,7 @@ func (a *app) call(deviceID, what string, fn func() error) {
 	a.callMu.Unlock()
 	job := func() {
 		if err := fn(); err != nil && !errors.Is(err, context.Canceled) {
-			log.Printf("pinky: %s: %v", what, err)
+			logf("pinky: %s: %v", what, err)
 			a.post(func() { a.toasts = append(a.toasts, locales.ToastCouldNot(what, err.Error())) })
 		}
 	}
@@ -1218,7 +1252,7 @@ func (a *app) notify(n gateway.NeedView) {
 	})
 	go func() {
 		if err := nt.Show(); err != nil && !errors.Is(err, mygo.ErrNotificationsDenied) {
-			log.Printf("pinky: notification: %v", err)
+			a.logWarn("pinky: could not show a notification", "err", err)
 		}
 	}()
 }
@@ -1244,7 +1278,7 @@ func (a *app) registerShortcut() {
 		},
 	}
 	if err := mygo.GlobalShortcut.RegisterWith(acc, opts, a.stopAll); err != nil {
-		log.Printf("pinky: global shortcut %s: %v", acc, err)
+		a.logWarn("pinky: could not register the Stop all shortcut", "shortcut", acc, "err", err)
 		return
 	}
 	a.shortcut = acc
@@ -1312,9 +1346,24 @@ func logf(format string, args ...any) {
 // logInfo writes one line to the app's log, when it has one: the log the
 // person's feedback carries, and the one whoever fixes a broken live
 // picture goes on. The chatty traces stay in logf, behind PINKY_UI_DEBUG.
+// Feedback puts the log in public issues through telemetry.Redactor,
+// which takes out the home folder, phone ids in device= and the values of
+// fields such as app=, but not words it cannot recognize: so a line holds
+// no task's words nor what the person typed, and names an app only in
+// app=.
 func (a *app) logInfo(msg string, args ...any) {
 	if a.opt.Log == nil {
 		return
 	}
 	a.opt.Log.Info(msg, args...)
+}
+
+// logWarn is logInfo for what went wrong: an update, a notification, the
+// tray or the Stop all shortcut that failed. It may be called from any
+// goroutine.
+func (a *app) logWarn(msg string, args ...any) {
+	if a.opt.Log == nil {
+		return
+	}
+	a.opt.Log.Warn(msg, args...)
 }

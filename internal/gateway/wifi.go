@@ -177,7 +177,8 @@ func (g *Gateway) knowLocked(d *device) {
 		info := d.info
 		g.rec.do(func(ctx context.Context) error {
 			return g.store.SaveDevice(ctx, history.Device{ID: info.ID, Platform: string(info.Platform), Name: info.Name,
-				Model: info.Model, OSVersion: info.OSVersion, Backend: info.Backend, LastSeen: time.Now()})
+				Model: info.Model, OSVersion: info.OSVersion, Backend: info.Backend, LastSeen: time.Now(),
+				Connection: info.Connection, Virtual: info.Virtual})
 		})
 	}
 }
@@ -328,7 +329,8 @@ func (g *Gateway) waitBack(ctx context.Context, l *lease) bool {
 // RestartDeviceService restarts the computer's service a phone goes through,
 // when its provider can (driver.DeviceServiceRestarter: usbmuxd, which can
 // lose an iPhone on Wi-Fi), as the person asked on the phone's page. The
-// system asks for an administrator's password, showing reason; every phone of
+// system asks for an administrator's password, showing reason, unless the
+// person allowed restarts without one (SetQuietRestart); every phone of
 // the platform disconnects for a moment, and tasks on them wait as for any
 // short disconnection. It returns driver.ErrCanceled when the person
 // declines.
@@ -352,6 +354,9 @@ func (g *Gateway) RestartDeviceService(ctx context.Context, deviceID, reason str
 		g.log.Warn("restart the device service", "err", err)
 		return err
 	}
+	g.mu.Lock()
+	g.noteRestartLocked(p.Platform(), time.Now()) // none by itself right after (servicerestart.go)
+	g.mu.Unlock()
 	g.discoverSoon()
 	return nil
 }

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/DIYgod/pinky/cmd/pinky/locales"
 	"github.com/DIYgod/pinky/internal/driver"
 	"github.com/DIYgod/pinky/internal/gateway"
+	"github.com/DIYgod/pinky/internal/pngsrgb"
 )
 
 // phonesPage shows the selected phone, or all of them, with the Needs you
@@ -82,7 +82,7 @@ func (a *app) phonesPage(c *mg.Context) {
 }
 
 // phoneCenter is the middle of the Phone screen: the banner, the mirror
-// and the keys below it.
+// and the keys below it, then unlock without asking's strip while it is on.
 func (a *app) phoneCenter(c *mg.Context, d gateway.DeviceView) {
 	p := pal(c)
 	if a.chk.showing == d.Info.ID {
@@ -130,6 +130,10 @@ func (a *app) phoneCenter(c *mg.Context, d gateway.DeviceView) {
 				detail = networkOfflineText(d)
 			case detail == "" && d.Info.Virtual:
 				detail = locales.PhoneVirtualNotRunning()
+			case detail == "" && !d.LastSeen.IsZero():
+				// Also a phone not back since Pinky started
+				// (internal/gateway/seen.go).
+				detail = locales.PhoneLastConnected(d.LastSeen)
 			case detail == "":
 				detail = locales.PhoneNotConnected()
 			default:
@@ -139,9 +143,12 @@ func (a *app) phoneCenter(c *mg.Context, d gateway.DeviceView) {
 			if a.canStartVirtual(d) {
 				a.startVirtualButton(c, d)
 			}
-			// Reconnect and Checkup side by side, then Remove, quieter.
+			// Reconnect and Checkup side by side, then Remove, quieter;
+			// Restart adb server… instead of Reconnect for a phone the adb
+			// server cannot reach (adbserver.go).
 			mg.Row(c).Gap(sp2).Margin(sp1, 0, 0, 0).Children(func() {
-				if !a.canStartVirtual(d) && button(c, locales.PhoneReconnect(), btnOpt{kind: btnPrimary}).Label(locales.PhoneReconnect()).Clicked() {
+				restart := serverCutOff(d) && a.serverRestartButton(c, d, false)
+				if !restart && !a.canStartVirtual(d) && button(c, locales.PhoneReconnect(), btnOpt{kind: btnPrimary}).Label(locales.PhoneReconnect()).Clicked() {
 					a.page = pageAddPhone
 					a.add.reset(a)
 					if d.Info.Virtual && a.launcher() != nil {
@@ -152,6 +159,7 @@ func (a *app) phoneCenter(c *mg.Context, d gateway.DeviceView) {
 					a.openCheckup(d)
 				}
 			})
+			a.serverRestartDialog(c, d)
 			a.removeLink(c, d)
 		})
 		return
@@ -164,6 +172,12 @@ func (a *app) phoneCenter(c *mg.Context, d gateway.DeviceView) {
 	if lostOnWiFi(d) {
 		// The device service lost it on Wi-Fi (wifi.go).
 		a.lostPage(c, d)
+		return
+	}
+	if onOwnHotspot(d) {
+		// The computer is on the phone's own Personal Hotspot, where the
+		// device service does not reach it (wifi.go).
+		hotspotPage(c, d)
 		return
 	}
 	if changedOnWiFi(d) {
@@ -250,7 +264,13 @@ func (a *app) phoneCenter(c *mg.Context, d gateway.DeviceView) {
 	// While an agent works on its own display in the background, the
 	// mirror shows that display, unless the person chose the phone's own
 	// screen; the agent's outline belongs on its display only.
-	m, bgTask := a.screenFor(d, t, false)
+	var m *mirror
+	bgTask := false
+	if a.pageStill(d, t) {
+		m = a.stillFor(d.Info.ID)
+	} else {
+		m, bgTask = a.screenFor(d, t, false)
+	}
 
 	// The banner has its own room above the mirror, which shrinks for it:
 	// over the phone's screen it would hide what the person wants to
@@ -273,6 +293,11 @@ func (a *app) phoneCenter(c *mg.Context, d gateway.DeviceView) {
 		// banner's place, and room, of which it leaves the phone its
 		// least height (checkup_iphone.go).
 		availH -= rh + stageGap
+	}
+	// While unlock without asking is on, a strip under the keys says so.
+	strip := a.showsWindow(d)
+	if strip {
+		availH -= windowStripHeight + stageGap
 	}
 	watching := m.agent
 	shown := t
@@ -332,6 +357,9 @@ func (a *app) phoneCenter(c *mg.Context, d gateway.DeviceView) {
 		dockSeparator(c)
 		a.moreControls(c, d, m)
 	})
+	if strip {
+		a.windowStrip(c, d, min(460, availW))
+	}
 }
 
 // controlFor is what the "You're in control" banner says about the phone,
@@ -506,6 +534,7 @@ func (a *app) moreControls(c *mg.Context, d gateway.DeviceView, m *mirror) {
 				a.setBackground(d, on)
 			}
 		})
+		a.windowMenuRow(c, d)
 		if a.canPause() || a.canRemove() {
 			mg.Box(c).Height(1).Background(p.line).Margin(6, 4)
 		}
@@ -517,11 +546,14 @@ func (a *app) moreControls(c *mg.Context, d gateway.DeviceView, m *mirror) {
 			}
 		}
 	})
+	if !open && a.uw.choosing == id && a.uw.where == "menu" {
+		a.uw.choosing = "" // the menu closed before a length was picked
+	}
 	a.more[id] = open
 }
 
 // saveScreenshot writes the mirror's last picture to the Desktop (or the
-// home folder) as a PNG.
+// home folder) as a PNG marked as sRGB, as the phones mark their own.
 func (a *app) saveScreenshot(m *mirror, name string) {
 	pic, turn := m.lastPicture()
 	if pic == nil {
@@ -538,7 +570,7 @@ func (a *app) saveScreenshot(m *mirror, name string) {
 		img := turnRGBA(pic.RGBA(), turn)
 		f, err := os.Create(path)
 		if err == nil {
-			err = png.Encode(f, img)
+			err = pngsrgb.Encode(f, img)
 			if cerr := f.Close(); err == nil {
 				err = cerr
 			}
@@ -724,6 +756,39 @@ func (a *app) tileStill(d gateway.DeviceView, t *gateway.TaskView) bool {
 	}
 	_, handoff := a.handoffFor(d.Info.ID)
 	return !handoff
+}
+
+// pageLookFor is how long a locked iPhone's page stays live after the
+// pointer leaves or the last input, so manual unlocking works without
+// flapping the stream on brief pointer passes.
+const pageLookFor = 10 * time.Second
+
+// pageStill reports whether the phone's page should show a still picture
+// instead of a live stream: a locked iPhone matching tileStill, with no
+// computer unlock pending and no recent pointer/input activity. This lets
+// a woken lock screen turn off instead of staying lit indefinitely.
+func (a *app) pageStill(d gateway.DeviceView, t *gateway.TaskView) bool {
+	if d.Status != gateway.DeviceLocked || a.unlocks[d.Info.ID] || !a.tileStill(d, t) {
+		return false
+	}
+	m := a.mirrors[d.Info.ID]
+	if m == nil {
+		return true
+	}
+	if m.pointerOn {
+		return false
+	}
+	wait := pageLookFor - time.Since(m.lookedAt)
+	if wait <= 0 {
+		return true
+	}
+	if !m.lookDue {
+		m.lookDue = true
+		time.AfterFunc(wait, func() {
+			a.post(func() { m.lookDue = false })
+		})
+	}
+	return false
 }
 
 // tileMore is the ⋯ button on a phone's tile in All phones, which shows

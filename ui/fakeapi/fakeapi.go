@@ -128,6 +128,7 @@ type API struct {
 	pairProg    driver.PairingProgress // what the open QR pairings report
 	installs    []string
 	updates     []string // companion apps UpdateCompanion updated
+	replaces    []string // companion apps ReplaceCompanion removed
 	noRecording bool
 	keepDays    int
 	unrecorded  map[string]bool // finished while recording was off
@@ -141,10 +142,21 @@ type API struct {
 	fileProblems []gateway.FileProblem
 	removals     []Removal // RemoveDevice calls (remove.go)
 
+	// srvRestarts are the phones RestartServer was called for, and
+	// srvRestartsFor the platforms RestartServerFor was, which fail with
+	// srvErr; while srvNoNet, pairing and connecting at an address fail as
+	// through an adb server cut off from the network (adbserver.go).
+	srvRestarts    []string
+	srvRestartsFor []driver.Platform
+	srvErr         error
+	srvNoNet       bool
+
 	iosHost    driver.HostCheck // what the computer lacks for iPhones (iphone.go)
 	wifiOff    bool             // iPhones over Wi-Fi turned off (wifi.go)
 	restarts   []string         // RestartDeviceService reasons (wifi.go)
 	restartErr error
+	quiet      bool          // restarts of the device service without a password allowed (wifi.go)
+	quietWhy   []string      // SetQuietRestart reasons
 	trusted    []string      // TrustPhone's phones (wifi.go)
 	dlErr      error         // what DownloadDiskImage fails with (iphone.go)
 	dlHold     chan struct{} // closed when held downloads go on (HoldDownload)
@@ -153,6 +165,8 @@ type API struct {
 	virt       *virtualState // Simulators and emulators (virtual.go)
 
 	vit *vitalsState // phones' battery and storage (vitals.go)
+
+	uw unlockWindows // unlock without asking (unlockwindow.go)
 }
 
 type device struct {
@@ -169,9 +183,14 @@ type device struct {
 	background bool                  // agents work on a background display
 	checkup    *driver.Checkup       // what its own checkup finds; nil for the default
 	installErr error                 // what installing the companion app fails with
-	// signedElsewhere: the installed companion is signed with the public
-	// key of builds until 2026-11-08, so updating replaces it.
-	signedElsewhere bool
+	// replace: the installed companion is signed with another key, so
+	// updates and installs leave it (driver.ErrNeedsReplace), and only
+	// ReplaceCompanion replaces it, unless it is newer than the bundled
+	// build (driver.CompanionNewerElsewhere). hiddenKey: its state says outdated
+	// until an install finds the key out, as where Android does not show
+	// it. replaceErr is what the install after the removal fails with.
+	replace, hiddenKey bool
+	replaceErr         error
 	// updateAsks: the phone asks before installs over USB, so automatic
 	// companion updates need the person.
 	updateAsks bool
@@ -181,6 +200,11 @@ type device struct {
 	streams    int    // its streams open now, for DeviceView.Streaming
 	rotation   string // the screen's rotation the person set; "" is portrait
 	screenOff  bool   // its screen is off without a lock screen (SetScreenOff)
+	// unlockUntil is when its unlock window ends, zero without one, and
+	// unlockRefused whether the phone refused the PIN one entered
+	// (unlockwindow.go).
+	unlockUntil   time.Time
+	unlockRefused bool
 }
 
 type task struct {
@@ -432,6 +456,10 @@ func (a *API) deviceView(d *device) gateway.DeviceView {
 	}
 	v.Paused = d.paused
 	v.Streaming = d.info.State == driver.StateOnline && !d.paused && d.streams > 0
+	if a.opt.Now().Before(d.unlockUntil) {
+		v.UnlockUntil = d.unlockUntil
+	}
+	v.UnlockRefused = d.unlockRefused
 	switch {
 	case d.paused:
 		v.Status, v.StatusLine = gateway.DeviceOffline, "Paused"
@@ -442,12 +470,16 @@ func (a *API) deviceView(d *device) gateway.DeviceView {
 		v.Info.State = driver.StateOffline
 	case d.info.Setup == driver.SetupUnlock && d.info.State == driver.StateNeedsSetup && d.info.Connection == "wifi" && !running:
 		v.Status, v.StatusLine = gateway.DeviceOffline, "Locked on Wi-Fi"
+	case d.info.Setup == driver.SetupServerNoNetwork && d.info.State == driver.StateOffline && !running:
+		v.Status, v.StatusLine = gateway.DeviceOffline, "adb server can't reach the network"
 	case d.info.State == driver.StateOffline:
 		v.Status, v.StatusLine = gateway.DeviceOffline, "Offline"
 	case d.info.Setup == driver.SetupConfirmWiFi && d.info.State == driver.StateNeedsSetup:
 		v.Status, v.StatusLine = gateway.DeviceNeedsSetup, "Found on Wi-Fi"
 	case d.info.Setup == driver.SetupDeviceService && d.info.State == driver.StateNeedsSetup:
 		v.Status, v.StatusLine = gateway.DeviceNeedsSetup, "Lost on Wi-Fi"
+	case d.info.Setup == driver.SetupOwnHotspot && d.info.State == driver.StateNeedsSetup:
+		v.Status, v.StatusLine = gateway.DeviceNeedsSetup, "Lost on its hotspot"
 	case d.info.Setup == driver.SetupPhoneChanged && d.info.State == driver.StateNeedsSetup:
 		v.Status, v.StatusLine = gateway.DeviceNeedsSetup, "Not the same phone"
 	case d.info.Setup == driver.SetupMediaInUse && d.info.State == driver.StateNeedsSetup:
@@ -624,7 +656,7 @@ func (a *API) Unlock(deviceID string) error {
 			break
 		}
 	}
-	d.locked = false
+	d.locked, d.unlockRefused = false, false
 	a.mu.Unlock()
 	if n != nil {
 		n.decision <- decision{d: gateway.AllowOnce}

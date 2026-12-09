@@ -221,11 +221,7 @@ func simctlMessage(s string) string {
 		}
 		parts = append(parts, l)
 	}
-	msg := strings.Join(parts, " ")
-	if len(msg) > 400 {
-		msg = msg[:400] + "…"
-	}
-	return msg
+	return clip(strings.Join(parts, " "), 400)
 }
 
 // simEntry is one Simulator device, as simctl lists it.
@@ -482,6 +478,7 @@ func (p *SimProvider) startBuildLocked(x xcode) {
 	b := &p.build
 	b.running, b.err = true, nil
 	key := b.key
+	log := p.logger()
 	build := p.buildFn
 	if build == nil {
 		dir := p.Dir
@@ -489,10 +486,9 @@ func (p *SimProvider) startBuildLocked(x xcode) {
 			if dir == "" {
 				return "", errors.New("Pinky has no folder to build WebDriverAgent in")
 			}
-			return buildWDA(ctx, dir, x, simArch(), &http.Client{Timeout: 2 * time.Minute})
+			return buildWDA(ctx, dir, x, simArch(), &http.Client{Timeout: 2 * time.Minute}, log)
 		}
 	}
-	log := p.logger()
 	log.Info("ios simulator: building WebDriverAgent", "xcode", x.Version, "build", x.Build, "wda", wdaVersion)
 	go func() {
 		start := time.Now()
@@ -571,7 +567,15 @@ func (p *SimProvider) Open(ctx context.Context, id string) (driver.Device, error
 		case <-octx.Done():
 		}
 	}()
-	d, err := openWDA(octx, info, newWDAURL(run.url(), run.mjpegURL()), goios.DeviceEntry{}, nil)
+	// The Simulator's language is the first of its preferred languages,
+	// which the person may change in its Settings (simLanguages).
+	lang := func(context.Context) (string, error) {
+		if langs := simLanguages(p.deviceSet(), id); len(langs) > 0 {
+			return langs[0], nil
+		}
+		return "", errors.New("the simulator names no language")
+	}
+	d, err := openWDA(octx, info, newWDAURL(run.url(), run.mjpegURL()), goios.DeviceEntry{}, nil, lang)
 	if err != nil {
 		if ended, why := run.exited(); ended {
 			err = why
