@@ -70,9 +70,9 @@ func TestDeviceOCR(t *testing.T) {
 	}
 }
 
-// videoFrame decodes a picture of the phone's video as the gateway's
-// frameShot does with a stream it opens: the stream starts with a key frame
-// of the screen, and its picture is the screen as it is.
+// videoFrame decodes the newest picture of the phone's video, as the
+// gateway's frameShot does: it asks for a key frame and decodes until a
+// picture from it, or until the stream pauses.
 func videoFrame(ctx context.Context, d *Device) (image.Image, error) {
 	if err := video.Load(); err != nil {
 		return nil, err
@@ -91,6 +91,7 @@ func videoFrame(ctx context.Context, d *Device) (image.Image, error) {
 	defer dec.Close()
 	var img *image.RGBA
 	keys := 0
+	var gap <-chan time.Time
 	for {
 		select {
 		case p, ok := <-st.Packets():
@@ -118,9 +119,11 @@ func videoFrame(ctx context.Context, d *Device) (image.Image, error) {
 					return nil, err
 				}
 				if keys >= 1 {
-					return img, nil
+					gap = time.After(150 * time.Millisecond)
 				}
 			}
+		case <-gap:
+			return img, nil
 		case <-ctx.Done():
 			if img != nil {
 				return img, nil

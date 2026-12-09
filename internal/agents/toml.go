@@ -17,27 +17,8 @@ import (
 // was. As with JSON, the change is checked by reading the file before and
 // after it.
 
-// utf8BOM is the byte order mark some Windows editors put at the start of
-// a file. Codex reads past it, as Pinky does for JSON settings.
-const utf8BOM = "\xef\xbb\xbf"
-
-// cutBOM returns src without its byte order mark, and the mark it had.
-func cutBOM(src []byte) (bom string, rest []byte) {
-	if rest, ok := bytes.CutPrefix(src, []byte(utf8BOM)); ok {
-		return utf8BOM, rest
-	}
-	return "", src
-}
-
 // readTOML reads a TOML file into maps; an empty file is an empty table.
 func readTOML(src []byte) (map[string]any, error) {
-	_, src = cutBOM(src)
-	return parseTOML(src)
-}
-
-// parseTOML reads TOML whose byte order mark was cut: a second mark is
-// not valid, as Codex finds too.
-func parseTOML(src []byte) (map[string]any, error) {
 	v := map[string]any{}
 	if err := toml.Unmarshal(src, &v); err != nil {
 		var de *toml.DecodeError
@@ -53,48 +34,11 @@ func parseTOML(src []byte) (map[string]any, error) {
 // bareKey is a key that needs no quotes.
 var bareKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
+// tomlHeader matches a table's header line, [a.b], with its key.
+var tomlHeader = regexp.MustCompile(`^\s*\[\s*([^\[\]]+?)\s*\]\s*(#.*)?$`)
+
 // tomlArrayHeader matches the header of an array of tables, [[a.b]].
 var tomlArrayHeader = regexp.MustCompile(`^\s*\[\[`)
-
-// parseHeaderKey reads a standard table header [a.b."c#d"] (# comment),
-// keeping quoted '#', '[' and ']' inside keys intact.
-func parseHeaderKey(line string) ([]string, bool) {
-	s := strings.TrimSpace(strings.TrimRight(line, "\r\n"))
-	if !strings.HasPrefix(s, "[") || strings.HasPrefix(s, "[[") {
-		return nil, false
-	}
-	inQuote := byte(0)
-	closeIdx := -1
-	for i := 1; i < len(s); i++ {
-		c := s[i]
-		if inQuote != 0 {
-			if inQuote == '"' && c == '\\' {
-				i++
-				continue
-			}
-			if c == inQuote {
-				inQuote = 0
-			}
-			continue
-		}
-		if c == '"' || c == '\'' {
-			inQuote = c
-			continue
-		}
-		if c == ']' {
-			closeIdx = i
-			break
-		}
-	}
-	if closeIdx < 0 {
-		return nil, false
-	}
-	tail := strings.TrimSpace(s[closeIdx+1:])
-	if tail != "" && !strings.HasPrefix(tail, "#") {
-		return nil, false
-	}
-	return splitKey(s[1:closeIdx])
-}
 
 // splitKey reads a dotted key, a.b."c d", into its parts.
 func splitKey(s string) ([]string, bool) {
@@ -162,7 +106,7 @@ func hasPrefix(key, prefix []string) bool {
 // tomlLines splits src into lines that keep their line ends, and marks the
 // ones inside a multi-line string, which are never headers.
 func tomlLines(src []byte) (lines []string, inString []bool) {
-	quote := "" // `"""` or `'''` when a multi-line string spans across lines
+	quote := ""
 	for len(src) > 0 {
 		i := bytes.IndexByte(src, '\n')
 		var line string
@@ -173,78 +117,31 @@ func tomlLines(src []byte) (lines []string, inString []bool) {
 		}
 		lines = append(lines, line)
 		inString = append(inString, quote != "")
-		// Scan strings and comments left-to-right so single-line strings holding
-		// ''' / """ / # or escaped quotes inside """...""" never confuse state.
-		for j := 0; j < len(line); {
-			if quote == `"""` {
-				if line[j] == '\\' {
-					j += 2
-					continue
+		// Follow the multi-line strings: """ … """ and ''' … '''.
+		for rest := line; ; {
+			if quote == "" {
+				a, b := strings.Index(rest, `"""`), strings.Index(rest, `'''`)
+				if c := strings.IndexByte(rest, '#'); c >= 0 && (a < 0 || c < a) && (b < 0 || c < b) {
+					break // a comment
 				}
-				if strings.HasPrefix(line[j:], `"""`) {
-					// Up to two extra quotes may precede the closing """ (e.g. """a"""").
-					run := 3
-					for j+run < len(line) && line[j+run] == '"' && run < 5 {
-						run++
-					}
-					quote = ""
-					j += run
-					continue
+				switch {
+				case a >= 0 && (b < 0 || a < b):
+					quote, rest = `"""`, rest[a+3:]
+				case b >= 0:
+					quote, rest = `'''`, rest[b+3:]
+				default:
+					rest = ""
 				}
-				j++
-				continue
-			}
-			if quote == `'''` {
-				if strings.HasPrefix(line[j:], `'''`) {
-					run := 3
-					for j+run < len(line) && line[j+run] == '\'' && run < 5 {
-						run++
-					}
-					quote = ""
-					j += run
-					continue
+			} else {
+				end := strings.Index(rest, quote)
+				if end < 0 {
+					break
 				}
-				j++
-				continue
+				quote, rest = "", rest[end+3:]
 			}
-			c := line[j]
-			if c == '#' {
-				break // comment to end of line
+			if rest == "" {
+				break
 			}
-			if strings.HasPrefix(line[j:], `"""`) {
-				quote = `"""`
-				j += 3
-				continue
-			}
-			if strings.HasPrefix(line[j:], `'''`) {
-				quote = `'''`
-				j += 3
-				continue
-			}
-			if c == '"' {
-				j++
-				for j < len(line) && line[j] != '"' && line[j] != '\n' {
-					if line[j] == '\\' {
-						j++
-					}
-					j++
-				}
-				if j < len(line) && line[j] == '"' {
-					j++
-				}
-				continue
-			}
-			if c == '\'' {
-				j++
-				for j < len(line) && line[j] != '\'' && line[j] != '\n' {
-					j++
-				}
-				if j < len(line) && line[j] == '\'' {
-					j++
-				}
-				continue
-			}
-			j++
 		}
 	}
 	return lines, inString
@@ -261,58 +158,26 @@ func tomlTable(lines []string, inString []bool, key []string) [][2]int {
 		}
 		header := tomlArrayHeader.MatchString(line)
 		var k []string
-		if !header {
-			if parts, ok := parseHeaderKey(line); ok {
+		if m := tomlHeader.FindStringSubmatch(strings.TrimRight(line, "\r\n")); m != nil && !header {
+			if parts, ok := splitKey(m[1]); ok {
 				k, header = parts, true
 			}
 		}
 		if !header {
 			continue
 		}
-		ours := k != nil && hasPrefix(k, key)
 		if open >= 0 {
-			end := i
-			if !ours {
-				end = tomlTableEnd(lines, inString, open, i)
-			}
-			spans = append(spans, [2]int{open, end})
+			spans = append(spans, [2]int{open, i})
 			open = -1
 		}
-		if ours {
+		if k != nil && hasPrefix(k, key) {
 			open = i
 		}
 	}
 	if open >= 0 {
-		spans = append(spans, [2]int{open, tomlTableEnd(lines, inString, open, len(lines))})
+		spans = append(spans, [2]int{open, len(lines)})
 	}
 	return spans
-}
-
-// tomlTableEnd is where the table whose header is at open ends, when what
-// comes at next is not part of it. Comments right under its last line (or
-// its header) are its own and go with it, unless they run right up to the
-// next table's header, which they are about. After a blank line, comments
-// are about what follows (the next table, a table commented out, or
-// nothing) and stay.
-func tomlTableEnd(lines []string, inString []bool, open, next int) int {
-	comment := func(i int) bool { return strings.HasPrefix(strings.TrimSpace(lines[i]), "#") }
-	last := next // right after the table's last line that is not a comment or blank
-	for last-1 > open && !inString[last-1] && (comment(last-1) || strings.TrimSpace(lines[last-1]) == "") {
-		last--
-	}
-	j := last
-	for j < next && comment(j) {
-		j++
-	}
-	if j == next && next < len(lines) {
-		return last // comments right over the next header
-	}
-	for ; j < next; j++ {
-		if comment(j) {
-			return j
-		}
-	}
-	return next
 }
 
 // tomlString writes s as a TOML basic string.
@@ -359,8 +224,7 @@ func tomlServer(key []string, srv Server, nl string) string {
 // setTOMLServer returns src with the table key (as mcp_servers.pinky) set
 // to srv, in place of the one there or at the end of the file.
 func setTOMLServer(src []byte, key []string, srv Server) ([]byte, error) {
-	bom, src := cutBOM(src)
-	before, err := parseTOML(src)
+	before, err := readTOML(src)
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +270,7 @@ func setTOMLServer(src []byte, key []string, srv Server) ([]byte, error) {
 		}
 	}
 	res := []byte(out.String())
-	after, err := parseTOML(res)
+	after, err := readTOML(res)
 	if err != nil {
 		return nil, fmt.Errorf("the change would break the file: %w", err)
 	}
@@ -417,20 +281,18 @@ func setTOMLServer(src []byte, key []string, srv Server) ([]byte, error) {
 	if !reflect.DeepEqual(without(after, key[:len(key)-1], key[len(key)-1], before), without(before, key[:len(key)-1], key[len(key)-1], before)) {
 		return nil, errors.New("the change would alter more than Pinky's entry")
 	}
-	return append([]byte(bom), res...), nil
+	return res, nil
 }
 
 // deleteTOMLServer returns src without the table key and its sub-tables;
 // changed is false when there was none.
 func deleteTOMLServer(src []byte, key []string) (out []byte, changed bool, err error) {
-	orig := src
-	bom, src := cutBOM(src)
-	before, err := parseTOML(src)
+	before, err := readTOML(src)
 	if err != nil {
 		return nil, false, err
 	}
 	if _, ok := lookup(before, key...); !ok {
-		return orig, false, nil
+		return src, false, nil
 	}
 	lines, inString := tomlLines(src)
 	spans := tomlTable(lines, inString, key)
@@ -459,7 +321,7 @@ func deleteTOMLServer(src []byte, key []string) (out []byte, changed bool, err e
 		}
 		res = append(res, nl...)
 	}
-	after, err := parseTOML(res)
+	after, err := readTOML(res)
 	if err != nil {
 		return nil, false, fmt.Errorf("the change would break the file: %w", err)
 	}
@@ -471,7 +333,7 @@ func deleteTOMLServer(src []byte, key []string) (out []byte, changed bool, err e
 	if !reflect.DeepEqual(pruneEmpty(after, path), pruneEmpty(without(before, path, key[len(key)-1], before), path)) {
 		return nil, false, errors.New("the change would alter more than Pinky's entry")
 	}
-	return append([]byte(bom), res...), true, nil
+	return res, true, nil
 }
 
 func toAny(ss []string) []any {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"slices"
@@ -172,7 +173,7 @@ func (a *app) checked(r *update.Release, err error) {
 			s.checkErr = locales.UpdateDevBuild()
 		}
 	case err != nil:
-		a.logWarn("pinky: update check failed", "err", err)
+		log.Printf("pinky: update check: %v", err)
 		if asked {
 			s.checkErr = locales.UpdateCheckFailed(updateError(err))
 		}
@@ -259,11 +260,6 @@ func (a *app) activity(now time.Time) update.Activity {
 		if d.Status == gateway.DeviceInControl {
 			act.Busy = append(act.Busy, locales.UpdateBusyControl(d.Info.Name))
 		}
-		// Unlock without asking ends when Pinky quits: the person chose
-		// how long it lasts, so an automatic update waits for its end.
-		if d.UnlockUntil.After(now) {
-			act.Busy = append(act.Busy, locales.UpdateBusyUnlockWindow(d.Info.Name))
-		}
 	}
 	if a.add.pair.cancel != nil {
 		act.Busy = append(act.Busy, locales.UpdateBusyPairing())
@@ -296,7 +292,7 @@ func (a *app) installUpdate(auto bool) {
 	r := *s.rel
 	ctx, cancel := context.WithCancel(a.ctx)
 	s.phase, s.auto, s.done, s.total, s.err, s.cancel, s.file = updDownloading, auto, 0, r.Asset.Size, "", cancel, ""
-	a.logInfo("pinky: updating", "version", r.Version, "automatic", auto)
+	log.Printf("pinky: updating to %s (automatic: %v)", r.Version, auto)
 	go func() {
 		p, err := u.Prepare(ctx, r, func(done, total int64) {
 			a.post(func() { s.done, s.total = done, total })
@@ -313,7 +309,7 @@ func (a *app) prepared(p *update.Prepared, err error) {
 			s.phase = updIdle
 			return
 		}
-		a.logWarn("pinky: update failed", "automatic", s.auto, "err", err)
+		log.Printf("pinky: update: %v", err)
 		if s.auto {
 			// Quietly, and again later: an hour, four, then once a day.
 			s.failures++
@@ -340,13 +336,11 @@ func (a *app) prepared(p *update.Prepared, err error) {
 	case update.MethodInstaller:
 		// The installer replaces Pinky; it must not be running then.
 		if err := mygo.Shell.OpenPath(p.File); err != nil {
-			a.logWarn("pinky: could not open the update's installer", "version", p.Release.Version, "err", err)
 			s.phase, s.err = updFailed, locales.UpdateOpenInstallerFailed(err.Error())
 			return
 		}
 		a.opt.Updates.MarkRestart()
 		s.phase = updRestarting
-		a.logInfo("pinky: quitting for the update's installer", "version", p.Release.Version)
 		s.quit()
 	default:
 		s.phase, s.file = updIdle, p.File
@@ -369,7 +363,7 @@ func (a *app) restartForUpdate() {
 		Env:        relaunchEnv(os.Environ()),
 	}
 	if err := s.prepared.Staged.Swap(opt); err != nil {
-		a.logWarn("pinky: could not restart for the update", "version", s.prepared.Release.Version, "err", err)
+		log.Printf("pinky: update: %v", err)
 		s.prepared.Staged.Discard()
 		s.prepared, s.phase, s.err = nil, updFailed, updateError(err)
 		return
@@ -377,7 +371,7 @@ func (a *app) restartForUpdate() {
 	// Agents connected through `pinky mcp` wait for the new version.
 	a.opt.Updates.MarkRestart()
 	s.phase = updRestarting
-	a.logInfo("pinky: restarting for the update", "version", s.prepared.Release.Version, "automatic", s.auto)
+	log.Printf("pinky: restarting for version %s", s.prepared.Release.Version)
 	s.quit()
 }
 
@@ -432,7 +426,7 @@ func updateError(err error) string {
 	}
 	msg := err.Error()
 	if len(msg) > 200 {
-		msg = strings.ToValidUTF8(msg[:200], "") + "…"
+		msg = msg[:200] + "…"
 	}
 	return msg
 }
@@ -685,8 +679,6 @@ func (a *app) news(all bool) (title, line, md string, show bool) {
 		b.WriteString("### " + locales.UpdateNewsCompanionHeading() + "\n")
 		for _, ch := range st.Changes {
 			line := locales.UpdateNewsCompanionLine(ch.Device, ch.To)
-			// Until 2026-12-06 an update replaced a build signed with
-			// another key by itself, which update.json may still list.
 			if ch.Kind == "companion-replaced" {
 				line = locales.UpdateNewsCompanionReplaced(ch.Device, ch.To)
 			}
@@ -980,10 +972,7 @@ func (a *app) companionTick(now time.Time) {
 		if a.refusedUSB(id) {
 			continue
 		}
-		// Only an older build: one signed with another key only a
-		// reinstall replaces, which deletes the app's data, so the person
-		// decides on the phone's card (companionCard).
-		if a.comp.state[id] != driver.CompanionOutdated || !a.phoneFree(d, now) {
+		if cs := a.comp.state[id]; cs != driver.CompanionOutdated && cs != driver.CompanionPublicKey || !a.phoneFree(d, now) {
 			continue
 		}
 		a.updateCompanion(cu, d, ca)
@@ -1028,28 +1017,30 @@ func (a *app) updateCompanion(cu companionUpdater, d gateway.DeviceView, ca *com
 			if serr == nil {
 				a.setCompanionState(id, cs)
 			}
-			// pinky.log already says what each update did, also when it did
-			// nothing or failed: the driver logs each one it runs, and the
-			// gateway each one that never reached it.
 			switch {
 			case errors.Is(err, driver.ErrNeedsPerson):
+				log.Printf("pinky: companion on %s: %v", name, err)
 				ca.needsYou = true
 			case refusedOverUSB(err):
 				// Trying this build again would not help: the sidebar tells
 				// the person once how to install it by hand, and the phone's
 				// card offers their Update too.
+				log.Printf("pinky: update the companion on %s to %s: %v; leaving it to the person", name, res.To, err)
 				a.noteRefused(id, name, false, apk, build)
-			case errors.Is(err, driver.ErrNeedsReplace):
-				// Signed with another key, though Android did not show it
-				// before: the phone's card now asks the person to reinstall
-				// it (signed_elsewhere), which Pinky never does by itself.
-				ca.failedAt = time.Now()
 			case err != nil:
+				log.Printf("pinky: update the companion on %s: %v", name, err)
 				ca.failedAt = time.Now()
 			case res.Updated:
-				a.toasts = append(a.toasts, locales.UpdateCompanionToast(name))
+				log.Printf("pinky: updated the companion on %s: %s -> %s (replaced: %v)", name, res.From, res.To, res.Replaced)
+				kind, toast := "companion", locales.UpdateCompanionToast(name)
+				if res.Replaced {
+					// It was signed with another key: the person should know
+					// why their phone's app was reinstalled.
+					kind, toast = "companion-replaced", locales.UpdateCompanionReplacedToast(name)
+				}
+				a.toasts = append(a.toasts, toast)
 				a.opt.Updates.Change(func(st *update.State) {
-					st.Changes = append(st.Changes, update.Change{Kind: "companion", Device: name, From: res.From, To: res.To, At: time.Now()})
+					st.Changes = append(st.Changes, update.Change{Kind: kind, Device: name, From: res.From, To: res.To, At: time.Now()})
 				})
 			}
 		})

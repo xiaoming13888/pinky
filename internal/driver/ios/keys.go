@@ -102,11 +102,16 @@ func (d *Device) Key(ctx context.Context, k driver.Key) error {
 func (d *Device) key(ctx context.Context, k driver.Key) error {
 	switch k {
 	case driver.KeyHome:
-		err := d.home(ctx)
-		if err == nil {
-			d.pressedHome() // a web page went behind the home screen (observe.go)
+		if d.multi() {
+			return d.homeMulti(ctx)
 		}
-		return err
+		d.inputMu.Lock()
+		defer d.inputMu.Unlock()
+		h, err := d.waitInput(ctx)
+		if err != nil {
+			return err
+		}
+		return h.button(ctx, consumerPage, usageHome, 60*time.Millisecond)
 	case driver.KeyBack:
 		s := d.freshDisplay(ctx).upright()
 		y := s.Height / 2
@@ -122,21 +127,6 @@ func (d *Device) key(ctx context.Context, k driver.Key) error {
 	defer d.inputMu.Unlock()
 	defer d.releaseKeyboard()
 	return d.pressKeys(ctx, []keyStroke{{usage: u}})
-}
-
-// home presses the Home button, and on a phone with several displays swipes
-// up when the phone refused the press or it changed nothing (homeMulti).
-func (d *Device) home(ctx context.Context) error {
-	if d.multi() {
-		return d.homeMulti(ctx)
-	}
-	d.inputMu.Lock()
-	defer d.inputMu.Unlock()
-	h, err := d.waitInput(ctx)
-	if err != nil {
-		return err
-	}
-	return h.button(ctx, consumerPage, usageHome, 60*time.Millisecond)
 }
 
 // releaseKeyboard removes the virtual keyboard once a call's keys are

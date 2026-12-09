@@ -313,8 +313,7 @@ func (a *app) settingsSafety(c *mg.Context) {
 		}
 		a.offWhile(c, rulesYAML).Children(func() {
 			a.toggleRow(c, "codes", locales.SettingsSafetyHideCodes(), locales.SettingsSafetyHideCodesDesc(), false, &st.HideCodes)
-			a.toggleRow(c, "virtual-credentials", locales.SettingsSafetyVirtualCredentials(), locales.SettingsSafetyVirtualCredentialsDesc(), false, &st.VirtualCredentials)
-			a.toggleRow(c, "phone-credentials", locales.SettingsSafetyPhoneCredentials(), locales.SettingsSafetyPhoneCredentialsDesc(), true, &st.PhoneCredentials)
+			a.toggleRow(c, "virtual-credentials", locales.SettingsSafetyVirtualCredentials(), locales.SettingsSafetyVirtualCredentialsDesc(), true, &st.VirtualCredentials)
 		})
 	})
 	a.rulesSection(c)
@@ -431,7 +430,6 @@ func (a *app) settingsPhones(c *mg.Context) {
 						a.pinForm(c, d, "settings")
 					})
 				}
-				a.windowSettingsRow(c, d)
 				if d.Features.Background {
 					a.backgroundRow(c, d, false)
 				}
@@ -459,13 +457,9 @@ func (a *app) settingsPhones(c *mg.Context) {
 		}
 	})
 	keepAwake := a.awayKeepAwakeShown(c)
-	quiet := a.quietRestartShown()
 	group(c).Children(func() {
-		if a.toggleRow(c, "ios-wifi", locales.SettingsPhonesWiFi(), locales.SettingsPhonesWiFiDesc(), !keepAwake && !quiet, &a.settings.IOSWiFi) {
+		if a.toggleRow(c, "ios-wifi", locales.SettingsPhonesWiFi(), locales.SettingsPhonesWiFiDesc(), !keepAwake, &a.settings.IOSWiFi) {
 			a.applyWiFi(a.settings.IOSWiFi)
-		}
-		if quiet {
-			a.quietRestartRow(c, !keepAwake)
 		}
 		if keepAwake {
 			a.awayKeepAwakeRow(c)
@@ -513,7 +507,6 @@ type agentsState struct {
 	done    map[string]bool     // the first-connection needs the person answered
 	left    map[string]leftCard // by agent, its card that went unanswered, for its next one
 	sorted  appsSorted          // the phones' apps in the order the list shows them
-	rm      agentRemoval        // Remove (removeagent.go)
 }
 
 func (s *agentsState) load(a *app) {
@@ -727,9 +720,6 @@ func (a *app) settingsAgents(c *mg.Context) {
 							}
 						}
 					}
-					if r.known && r.state != "waiting" {
-						a.removeAgentButton(c, r.name)
-					}
 				})
 				if st.editing == r.name && canScope {
 					mg.Column(c).Gap(8).Padding(0, 0, 0, 44).Children(func() {
@@ -756,7 +746,6 @@ func (a *app) settingsAgents(c *mg.Context) {
 			})
 		}
 	})
-	a.removeAgentDialog(c)
 	if !canList {
 		mg.Text(c, locales.SettingsAgentsUnlisted()).FontSize(fsCaption).TextColor(p.ink3)
 	}

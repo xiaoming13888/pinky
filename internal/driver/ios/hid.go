@@ -425,9 +425,13 @@ func hidReplyError(m map[string]any) error {
 	return nil
 }
 
-// shortReply is a reply as the log shows it, cut on a character.
+// shortReply is a reply as the log shows it.
 func shortReply(m map[string]any) string {
-	return clip(fmt.Sprintf("%v", m), 400)
+	s := fmt.Sprintf("%v", m)
+	if len(s) > 400 {
+		s = s[:400] + "…"
+	}
+	return s
 }
 
 // probeHIDServices asks the universal HID service, on a connection of its
@@ -644,9 +648,7 @@ func (h *hidSession) Close() error {
 		errs = append(errs, h.buttons.send(buttonEvent(h.held[0], h.held[1], buttonUp), false))
 		h.held = nil
 	}
-	if h.touch != nil {
-		errs = append(errs, h.touch.Close())
-	}
+	errs = append(errs, h.touch.Close())
 	if h.buttons != nil {
 		errs = append(errs, h.buttons.Close())
 	}

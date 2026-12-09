@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -78,8 +77,7 @@ const lockdownTimeout = 8 * time.Second
 
 // SetWiFi implements driver.WiFiFinder. A phone that was open over Wi-Fi is
 // no longer listed once it is off, so the gateway closes it. On Linux and
-// Windows it also starts or stops the search for phones on Wi-Fi; on macOS
-// turning it off stops the one for phones on their own Personal Hotspot
+// Windows it also starts or stops the search for phones on Wi-Fi
 // (netmux.go).
 func (p *Provider) SetWiFi(on bool) {
 	p.mu.Lock()
@@ -176,7 +174,7 @@ const sleepHold = 3 * time.Minute
 
 // lockedOnWiFi is a phone the person uses that is locked on Wi-Fi.
 func (p *Provider) lockedOnWiFi(info driver.Info) driver.Info {
-	info.State, info.Setup, info.Detail = driver.StateNeedsSetup, driver.SetupUnlock, lockedWiFiDetail(info.Model)
+	info.State, info.Setup, info.Detail = driver.StateNeedsSetup, driver.SetupUnlock, lockedWiFiDetail
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.wifi.asleep == nil {
@@ -313,26 +311,11 @@ func (p *Provider) heldAsleep(listed map[string]bool) []driver.Info {
 	return out
 }
 
-// lockedWiFiDetail says why a phone locked on Wi-Fi waits. The person reads
-// it (the status line in English, pinky devices) and so do agents
-// (device_needs_setup), so it calls an iPad an iPad.
-func lockedWiFiDetail(model string) string {
-	return "Unlock the " + deviceWord(model) + ": it is on Wi-Fi, where Pinky connects to it only once it is unlocked, so as not to wake its screen."
-}
-
-// deviceWord is "iPad" for an iPad's model (modelName: its name, or its
-// product type when Pinky does not know it) and "iPhone" otherwise.
-func deviceWord(model string) string {
-	if strings.HasPrefix(model, "iPad") {
-		return "iPad"
-	}
-	return "iPhone"
-}
-
 // Sentences for a phone over Wi-Fi.
 const (
-	foundDetail     = "Found on Wi-Fi: this iPhone or iPad was paired with this computer before, in Finder or Xcode, and Pinky has not used it. Pinky leaves it alone until you choose Use in Pinky."
-	trustWiFiDetail = "This computer cannot read the iPhone over Wi-Fi: it no longer trusts this computer. Plug it in with a cable, unlock it and tap Trust; it asks only on a cable."
+	lockedWiFiDetail = "Unlock the iPhone: it is on Wi-Fi, where Pinky connects to it only once it is unlocked, so as not to wake its screen."
+	foundDetail      = "Found on Wi-Fi: this iPhone or iPad was paired with this computer before, in Finder or Xcode, and Pinky has not used it. Pinky leaves it alone until you choose Use in Pinky."
+	trustWiFiDetail  = "This computer cannot read the iPhone over Wi-Fi: it no longer trusts this computer. Plug it in with a cable, unlock it and tap Trust; it asks only on a cable."
 )
 
 // foundReread is how long what was read of a phone found on Wi-Fi is kept.

@@ -23,7 +23,6 @@ import (
 	"syscall"
 	"time"
 
-	goios "github.com/danielpaulus/go-ios/ios"
 	"github.com/danielpaulus/go-ios/ios/installationproxy"
 
 	"github.com/DIYgod/pinky/internal/driver"
@@ -54,9 +53,6 @@ type HelperInstall struct {
 	// Dir is Pinky's WebDriverAgent folder, which keeps the source
 	// archive the Simulators' builds use too.
 	Dir string
-	// DiskImageDir is Pinky's folder for developer disk images, including
-	// a downloaded iOS 16 image when Xcode no longer ships one.
-	DiskImageDir string
 	// Phone is the phone's UDID or name; "" for the only one.
 	Phone string
 	// Team is the Apple developer team to sign with; "" for the team of
@@ -119,7 +115,7 @@ func InstallHelper(ctx context.Context, o HelperInstall) error {
 	if o.BundleID != "" && !bundleID.MatchString(strings.TrimSuffix(strings.TrimSpace(o.BundleID), ".xctrunner")) {
 		return fmt.Errorf("%q is not a bundle id: letters, digits and hyphens, in parts joined by dots", o.BundleID)
 	}
-	phones, err := helperPhones(ctx, x, o.Phone)
+	phones, err := listPhones(ctx, x)
 	if err != nil {
 		return err
 	}
@@ -135,10 +131,6 @@ func InstallHelper(ctx context.Context, o HelperInstall) error {
 
 	// The helper already on the phone: the new one keeps its team and id.
 	runner, rerr := phoneRunner(ctx, x, ph.UDID)
-	if ph.lockdown.DeviceID != 0 && !strings.HasPrefix(runner.BundleID, "pinky.") {
-		// Use a Pinky-owned bundle for iOS 16 and leave other runners installed.
-		runner = wdaRunner{}
-	}
 	switch {
 	case rerr != nil:
 		fmt.Fprintf(out, "Could not look for a helper on the phone (%v); going on.\n", rerr)
@@ -214,29 +206,18 @@ func InstallHelper(ctx context.Context, o HelperInstall) error {
 	defer logf.Close()
 	fmt.Fprintf(out, "Building WebDriverAgent %s with Xcode %s for team %s, bundle id %s. This takes a minute or two.\n", wdaVersion, x.Version, team, bid)
 	xr := xcodeRunner{x: x, log: logf, out: out, progress: o.Progress}
-	build := func(updates bool) []string {
-		if ph.lockdown.DeviceID != 0 {
-			return legacyHelperBuildArgs(src, dd, team, bid, updates)
-		}
-		return helperBuildArgs(src, dd, ph.UDID, team, bid, updates)
-	}
-	if ph.lockdown.DeviceID != 0 {
-		if err := prepareLegacyWDAProject(src); err != nil {
-			return err
-		}
-	}
 	progress(driver.HelperBuilding)
-	tail, err := xr.run(ctx, driver.HelperBuilding, build(false), nil)
+	tail, err := xr.run(ctx, driver.HelperBuilding, helperBuildArgs(src, dd, ph.UDID, team, bid, false), nil)
 	if err != nil && ctx.Err() == nil && !o.LocalSigning && needsProvisioning(tail) {
 		fmt.Fprintln(out, "No profile on this Mac signs Pinky on the iPhone for this phone; letting Xcode get one from Apple (it may register the phone with your team).")
-		tail, err = xr.run(ctx, driver.HelperBuilding, build(true), nil)
+		tail, err = xr.run(ctx, driver.HelperBuilding, helperBuildArgs(src, dd, ph.UDID, team, bid, true), nil)
 	}
 	if err != nil {
 		return xcodeFailed(ctx, "building Pinky on the iPhone", err, tail, logPath, o.LocalSigning)
 	}
 	products := filepath.Join(dd, "Build", "Products")
 	app := runnerAppIn(products)
-	if app == "" || (ph.lockdown.DeviceID == 0 && xctestrun(products) == "") {
+	if app == "" || xctestrun(products) == "" {
 		return helperErr("", errors.New("Xcode built WebDriverAgent but made no runner app"), logPath)
 	}
 	profile, err := embeddedProfile(app)
@@ -249,23 +230,6 @@ func InstallHelper(ctx context.Context, o HelperInstall) error {
 			e.Hint = "Run this without --local-signing, or add the phone to your team in Xcode."
 		}
 		return e
-	}
-	if ph.lockdown.DeviceID != 0 {
-		// Brand the signed build before the legacy packager replaces its
-		// host executable and signs the complete app again.
-		if _, err := brandLegacyRunner(ctx, x, app); err != nil {
-			return fmt.Errorf("giving the iOS 16 app Pinky's name and icon: %w", err)
-		}
-		if err := resignApp(ctx, x, app); err != nil {
-			return fmt.Errorf("signing the branded iOS 16 app: %w", err)
-		}
-		progress(driver.HelperInstalling)
-		if err := installLegacyHelper(ctx, xr, ph, app, bid, tmp, logPath, o.DiskImageDir); err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "Installed WebDriverAgent on %s. Its signature lasts until %s.\n", ph.Name, helperDate(profile.Expires))
-		installs.note(ph.UDID, helperRecord{Team: team, BundleID: bid, Expires: profile.Expires})
-		return nil
 	}
 
 	// Pinky's name and icon, then the signature again.
@@ -502,7 +466,6 @@ type helperPhone struct {
 	UDID, Name, OS string
 	DeveloperMode  string // "enabled", "disabled", or "" when unknown
 	Reachable      bool   // devicectl can reach it now
-	lockdown       goios.DeviceEntry
 }
 
 // listPhones lists the iPhones and iPads paired with this Mac.
@@ -542,9 +505,8 @@ func parsePhones(b []byte) ([]helperPhone, error) {
 					DeveloperMode string `json:"developerModeStatus"`
 				} `json:"deviceProperties"`
 				Connection struct {
-					Pairing   string `json:"pairingState"`
-					Tunnel    string `json:"tunnelState"`
-					Transport string `json:"transportType"`
+					Pairing string `json:"pairingState"`
+					Tunnel  string `json:"tunnelState"`
 				} `json:"connectionProperties"`
 			} `json:"devices"`
 		} `json:"result"`
@@ -554,12 +516,7 @@ func parsePhones(b []byte) ([]helperPhone, error) {
 	}
 	var out []helperPhone
 	for _, d := range doc.Result.Devices {
-		// Some Xcode versions omit reality for physical devices. Their
-		// transport still distinguishes a cable or network phone from a
-		// Simulator on the same machine.
-		physical := d.Hardware.Reality == "physical" || d.Hardware.Reality == "" &&
-			(d.Connection.Transport == "wired" || d.Connection.Transport == "localNetwork")
-		if d.Hardware.Platform != "iOS" || !physical || d.Hardware.UDID == "" {
+		if d.Hardware.Platform != "iOS" || d.Hardware.Reality != "physical" || d.Hardware.UDID == "" {
 			continue
 		}
 		if d.Connection.Pairing != "" && d.Connection.Pairing != "paired" {

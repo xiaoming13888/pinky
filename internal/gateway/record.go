@@ -18,9 +18,7 @@ const reasonTookOver = "took_over"
 // panel, which the person needs at once: s must come from a read just
 // before, and a blocked app is never captured. It costs no extra read,
 // unlike screenshot, which agents get. History screenshots are taken in
-// the background instead (shots.go). It ends approvalReserve before the
-// call's budget, as the wait for the decision does, and the panel opens
-// without a picture when the phone is slower than that.
+// the background instead (shots.go).
 func (g *Gateway) rawShot(ctx context.Context, d *device, s *screen.Screen) image.Image {
 	if s == nil {
 		return nil
@@ -32,7 +30,7 @@ func (g *Gateway) rawShot(ctx context.Context, d *device, s *screen.Screen) imag
 	if dev == nil {
 		return nil
 	}
-	img, err := g.shotBefore(ctx, d, dev, bg, budgetBefore(ctx, time.Now().Add(observeTimeout), approvalReserve))
+	img, err := g.shotOf(ctx, d, dev, bg)
 	if err != nil {
 		return nil
 	}
@@ -98,10 +96,9 @@ func (g *Gateway) recordStep(l *lease, step int, a Action, c Call, p *prep, res 
 	if res.Error != "" {
 		status = string(res.Error)
 	}
-	sa, sc := shown(a, c, p)
-	st := StepView{Text: describe(a, p), Tool: "phone_" + a.Tool, Args: sa.args(sc), Status: status, At: start,
+	st := StepView{Text: describe(a, p), Tool: "phone_" + a.Tool, Args: a.args(c), Status: status, At: start,
 		Elapsed: time.Since(start), Before: before, After: after}
-	if p != nil && !(p.secret && a.Tool == "tap") { // not which key of a passcode
+	if p != nil {
 		if p.target != nil {
 			st.Target = p.target.Bounds
 		}
@@ -111,8 +108,6 @@ func (g *Gateway) recordStep(l *lease, step int, a Action, c Call, p *prep, res 
 		case a.Tool == "swipe", p.drag != nil:
 			st.Point = p.from
 		}
-	}
-	if p != nil {
 		if len(p.exempted) > 0 && (res.Status == StatusSettled || res.Status == StatusUncertain) {
 			st.Text += "\n" + exemptedLine(p)
 		}
@@ -121,20 +116,17 @@ func (g *Gateway) recordStep(l *lease, step int, a Action, c Call, p *prep, res 
 	defer g.mu.Unlock()
 	if step >= 0 {
 		st.Index = step
-		g.updateStepLocked(l.task, st, sc.Intent, screenText)
+		g.updateStepLocked(l.task, st, c.Intent, screenText)
 		return step
 	}
-	return g.addStepLocked(l.task, st, sc.Intent, screenText)
+	return g.addStepLocked(l.task, st, c.Intent, screenText)
 }
 
 // recordRefusal records an action that policy or the screen refused.
 func (g *Gateway) recordRefusal(l *lease, c Call, a Action, p *prep, res *Result) {
 	if p == nil {
-		// Refused before the screen was read: any text may be a password.
-		p = &prep{secret: true}
+		p = &prep{}
 	}
-	sa, sc := shown(a, c, p)
-	c.Intent = sc.Intent
 	text := describe(a, p)
 	switch {
 	case res.Status == StatusBlocked:
@@ -148,8 +140,8 @@ func (g *Gateway) recordRefusal(l *lease, c Call, a Action, p *prep, res *Result
 	if res.Error != "" {
 		status = string(res.Error)
 	}
-	st := StepView{Text: text, Tool: "phone_" + a.Tool, Args: sa.args(sc), Status: status, At: time.Now()}
-	if p.target != nil && !(p.secret && a.Tool == "tap") {
+	st := StepView{Text: text, Tool: "phone_" + a.Tool, Args: a.args(c), Status: status, At: time.Now()}
+	if p.target != nil {
 		st.Target = p.target.Bounds
 	}
 	g.mu.Lock()
@@ -179,8 +171,7 @@ func (g *Gateway) openStep(l *lease, info approval.Info, tool, args, text string
 }
 
 // closeStep sets the final status of a step an approval held, when the
-// action did not run. The step of an answered handoff keeps the answer
-// (handoffAnswered).
+// action did not run.
 func (g *Gateway) closeStep(apID, status string, waited time.Duration) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -189,9 +180,6 @@ func (g *Gateway) closeStep(apID, status string, waited time.Duration) {
 		return
 	}
 	delete(g.apSteps, apID)
-	if ref.answered {
-		return
-	}
 	t := ref.task
 	for i := len(t.steps) - 1; i >= 0; i-- {
 		if t.steps[i].Index == ref.index {
@@ -217,9 +205,7 @@ func (g *Gateway) closePendingSteps(infos []approval.Info, status string) {
 }
 
 // approvalExpired closes the step of an approval whose decision no call
-// picked up, so history does not show it waiting forever. A handoff's step
-// shows the person's answer already (handoffAnswered): the agent may still
-// come back for it (takeAnswer).
+// picked up, so history does not show it waiting forever.
 func (g *Gateway) approvalExpired(info approval.Info) {
 	out := approval.Outcome{State: approval.Used, Decision: info.Decision, Note: info.Note, TimedOut: info.TimedOut,
 		Waited: info.DecidedAt.Sub(info.Created)}
@@ -231,7 +217,7 @@ func (g *Gateway) approvalExpired(info approval.Info) {
 	g.closeStep(info.ID, status, out.Waited)
 }
 
-// recordDecision stores the person's answer, unless handoffAnswered did.
+// recordDecision stores the person's answer.
 func (g *Gateway) recordDecision(info approval.Info, out approval.Outcome) {
 	if g.store == nil {
 		return
@@ -239,58 +225,9 @@ func (g *Gateway) recordDecision(info approval.Info, out approval.Outcome) {
 	g.mu.Lock()
 	ref, ok := g.apSteps[info.ID]
 	g.mu.Unlock()
-	if ok && ref.answered {
-		return
-	}
 	idx := -1
 	if ok {
 		idx = ref.index
-	}
-	g.saveDecision(info, out, idx)
-}
-
-// handoffAnswered shows the person's answer to a handoff on its step as
-// soon as they give it, not once a call picks it up: they handed back, or
-// declined, whether or not the agent is there to hear it. The step stays
-// in apSteps, answered, until the call that picks the answer up, or the
-// approval center forgetting it, closes it without changing it.
-func (g *Gateway) handoffAnswered(info approval.Info) {
-	g.mu.Lock()
-	ref, ok := g.apSteps[info.ID]
-	if !ok || ref.answered {
-		g.mu.Unlock()
-		return
-	}
-	ref.answered = true
-	g.apSteps[info.ID] = ref
-	status := string(StatusSettled)
-	if !info.Decision.Allows() {
-		status = string(StatusDenied)
-	}
-	t := ref.task
-	for i := len(t.steps) - 1; i >= 0; i-- {
-		if t.steps[i].Index == ref.index {
-			st := t.steps[i]
-			st.Status = status
-			st.Elapsed = info.DecidedAt.Sub(ref.start)
-			g.updateStepLocked(t, st, "", "")
-			break
-		}
-	}
-	if t.state == TaskWaiting && t.ended.IsZero() {
-		t.state = TaskWorking
-		g.recordTaskLocked(t)
-	}
-	g.mu.Unlock()
-	g.saveDecision(info, approval.Outcome{State: approval.Used, Decision: info.Decision, Note: info.Note,
-		Waited: info.DecidedAt.Sub(info.Created)}, ref.index)
-}
-
-// saveDecision stores the person's answer to the approval that holds step
-// idx (-1 for none).
-func (g *Gateway) saveDecision(info approval.Info, out approval.Outcome, idx int) {
-	if g.store == nil {
-		return
 	}
 	decision := string(out.Decision)
 	switch {
@@ -418,9 +355,6 @@ func (g *Gateway) endLeaseLocked(l *lease, outcome, summary string) {
 	for _, info := range gone {
 		if ref, ok := g.apSteps[info.ID]; ok {
 			delete(g.apSteps, info.ID)
-			if ref.answered {
-				continue // it keeps the person's answer (handoffAnswered)
-			}
 			for i := len(ref.task.steps) - 1; i >= 0; i-- {
 				if ref.task.steps[i].Index == ref.index {
 					st := ref.task.steps[i]

@@ -191,7 +191,7 @@ func (r *Runner) SteerFor(agent, id, text string) (Status, error) {
 		case r.runs[st.Device] != ru:
 			err = ErrCannotContinue
 		default:
-			err = r.continueRunLocked(ru, text, agent, nil)
+			err = r.continueRunLocked(ru, text, agent)
 		}
 		r.mu.Unlock()
 		if err == nil {
@@ -210,8 +210,7 @@ var ErrStoppedByPerson = errors.New("pilot: the person stopped this task")
 func (ru *run) logMessages(msgs []Message) {
 	ru.update(func(s *Status) {
 		for _, m := range msgs {
-			s.Log = append(s.Log, Step{At: m.At, Tool: gateway.PersonStep, Status: "read", Note: noteOf(m.Text), From: m.From,
-				Quoted: len(m.Quotes)})
+			s.Log = append(s.Log, Step{At: m.At, Tool: gateway.PersonStep, Status: "read", Note: noteOf(m.Text), From: m.From})
 		}
 		trimLog(s)
 	})
@@ -413,8 +412,7 @@ func taskOf(s Status) mcp.Task {
 		}
 	}
 	for _, st := range s.Log {
-		t.Log = append(t.Log, mcp.TaskStep{At: st.At, Tool: st.Tool, Intent: st.Intent, Status: st.Status, Note: st.Note, From: st.From,
-			Quoted: st.Quoted})
+		t.Log = append(t.Log, mcp.TaskStep{At: st.At, Tool: st.Tool, Intent: st.Intent, Status: st.Status, Note: st.Note, From: st.From})
 	}
 	return t
 }

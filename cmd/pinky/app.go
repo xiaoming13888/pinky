@@ -43,7 +43,7 @@ func runApp(args []string) error {
 	background := fs.Bool("background", false, "start in the menu bar without a window; it opens when something needs you")
 	verbose := fs.Bool("verbose", false, "log debug messages")
 	if err := fs.Parse(args); err != nil {
-		return flagError(err)
+		return err
 	}
 	// Opened from its icon, Pinky has no terminal for its errors: say in a
 	// dialog why it could not start. Started in the background, an agent's
@@ -79,10 +79,6 @@ func runApp(args []string) error {
 	// crash file before the runtime wrote the panic to it.
 	defer func() { crashes.Exit(recover()) }()
 	c.Crashes = crashes
-	// In a packaged app, MyGo's App.Run sends crashes to its own crash.log
-	// (MyGo 0.11): take them back once MyGo is ready, whichever App.Run
-	// runs (ui.Run, or showStartError's), before anything of ui's.
-	mygo.App.WhenReady(crashes.Reclaim)
 	// Opened by the person, Pinky may be started by agents again
 	// (quitmark.go), even when another Pinky shows its window instead.
 	appStarted(dirs, *background, c.Fake, c.Log)
@@ -91,7 +87,7 @@ func runApp(args []string) error {
 	settings := loadSettings(settingsPath, c.Log)
 	var unlock pinSource
 	unlock.on.Store(settings.UnlockFromComputer)
-	c.PIN, c.UnlockWindowPIN = unlock.pin, unlock.windowPIN
+	c.PIN = unlock.pin
 	// Set when `pinky daemon` takes this app's place (below); it starts
 	// once the gateway here has let go of the socket.
 	var daemon func()
@@ -221,11 +217,9 @@ func runApp(args []string) error {
 		Schedules: schedules,
 		OnSettings: func(old, s ui.Settings) {
 			askCfg.Store(&s)
-			// Before applySettings ends the unlock windows: one the person
-			// confirms meanwhile must not open after (pinSource.windowPIN).
-			unlock.on.Store(s.UnlockFromComputer)
 			applySettings(rg, old, s, c.Log)
 			applyTelemetry(tel, s)
+			unlock.on.Store(s.UnlockFromComputer)
 			stopADB.Store(s.StopADBOnQuit)
 			if err := saveSettings(settingsPath, s); err != nil {
 				c.Log.Warn("save settings", "err", err)
@@ -234,7 +228,6 @@ func runApp(args []string) error {
 		GatewaySettings: func(since int) (ui.Settings, int, bool) { return policySettings(rg, since) },
 		RulesFile:       dirs.Rules(),
 		AgentToken:      rg.srv.Token,
-		NewAgentToken:   rg.NewToken,
 		Telemetry:       tel,
 		Updates:         upd,
 		Changelog:       pinky.Changelog,
@@ -354,7 +347,6 @@ func gatewaySettings(s *ui.Settings, rg *runningGateway) {
 	}
 	s.HideCodes = rg.Policy.HideCodes()
 	s.VirtualCredentials = rg.Policy.VirtualCredentials()
-	s.PhoneCredentials = rg.Policy.PhoneCredentials()
 	s.ReadOnly = rg.Policy.ReadOnly("")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -452,43 +444,9 @@ type pinSource struct {
 	store secret.Store // nil: the system keychain
 }
 
-// errUnlockOff answers a PIN asked for while Settings › Unlock from this
-// computer is off.
-var errUnlockOff = errors.New("unlocking from this computer is off in Settings; unlock on the phone")
-
-// pin hands out the phone's PIN for one unlock (gateway's Unlock).
 func (p *pinSource) pin(ctx context.Context, deviceID string) (string, error) {
-	name, store, err := p.saved(deviceID)
-	if err != nil {
-		return "", err
-	}
-	return store.Reveal(ctx, secret.PINAccount(deviceID), "unlock "+name)
-}
-
-// windowPIN hands out the phone's PIN for an unlock window of length
-// (gateway's OpenUnlockWindow): the prompt names the phone and how long
-// Pinky may unlock it without asking.
-func (p *pinSource) windowPIN(ctx context.Context, deviceID string, length time.Duration) (string, error) {
-	name, store, err := p.saved(deviceID)
-	if err != nil {
-		return "", err
-	}
-	pin, err := store.Reveal(ctx, secret.PINAccount(deviceID), "unlock "+name+" without asking "+forHours(length))
-	if err != nil {
-		return "", err
-	}
-	// Turned off while the person confirmed: no window opens.
 	if !p.on.Load() {
-		return "", errUnlockOff
-	}
-	return pin, nil
-}
-
-// saved returns the phone's name and the store that holds its PIN, without
-// asking the person, or why there is no PIN to hand out.
-func (p *pinSource) saved(deviceID string) (string, secret.Store, error) {
-	if !p.on.Load() {
-		return "", nil, errUnlockOff
+		return "", errors.New("unlocking from this computer is off in Settings; unlock on the phone")
 	}
 	name := deviceID
 	if p.names != nil {
@@ -502,20 +460,13 @@ func (p *pinSource) saved(deviceID string) (string, secret.Store, error) {
 	if store == nil {
 		store = secret.System()
 	}
+	account := secret.PINAccount(deviceID)
 	// Without a saved PIN there is nothing to confirm: say so without a
 	// Touch ID prompt.
-	if !store.Has(secret.PINAccount(deviceID)) {
-		return "", nil, fmt.Errorf("no PIN is saved for %s; save it in the phone's settings in Pinky: %w", name, secret.ErrNotFound)
+	if !store.Has(account) {
+		return "", fmt.Errorf("no PIN is saved for %s; save it in the phone's settings in Pinky: %w", name, secret.ErrNotFound)
 	}
-	return name, store, nil
-}
-
-// forHours says how long an unlock window lasts, for the prompt.
-func forHours(d time.Duration) string {
-	if h := int(d / time.Hour); h != 1 {
-		return fmt.Sprintf("for the next %d hours", h)
-	}
-	return "for the next hour"
+	return store.Reveal(ctx, account, "unlock "+name)
 }
 
 // applySettings passes what changed in Settings to the gateway.
@@ -540,10 +491,6 @@ func applySettings(rg *runningGateway, old, s ui.Settings, log *slog.Logger) {
 	if s.IOSWiFi != old.IOSWiFi {
 		rg.G.SetWiFi(s.IOSWiFi)
 	}
-	if old.UnlockFromComputer && !s.UnlockFromComputer {
-		// Unlock without asking ends with it, on every phone.
-		rg.G.EndUnlockWindows()
-	}
 	if rg.Remote != nil && (s.RemoteAgents != old.RemoteAgents || remoteAddr(s) != remoteAddr(old)) {
 		warn("remote agents", rg.Remote.Set(s.RemoteAgents, remoteAddr(s)))
 	}
@@ -565,9 +512,6 @@ func applySettings(rg *runningGateway, old, s ui.Settings, log *slog.Logger) {
 	}
 	if s.VirtualCredentials != old.VirtualCredentials {
 		warn("virtual credentials", rg.Policy.SetVirtualCredentials(s.VirtualCredentials))
-	}
-	if s.PhoneCredentials != old.PhoneCredentials {
-		warn("phone credentials", rg.Policy.SetPhoneCredentials(s.PhoneCredentials))
 	}
 	if s.ReadOnly != old.ReadOnly {
 		warn("read-only", rg.G.SetReadOnly("", s.ReadOnly))

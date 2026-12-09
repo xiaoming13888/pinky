@@ -35,7 +35,7 @@ func APK(t testing.TB, pkg, versionName string, versionCode int, cert []byte) st
 	}
 	apk := zbuf.Bytes()
 	if cert != nil {
-		apk = Sign(apk, cert)
+		apk = sign(apk, cert)
 	}
 	p := filepath.Join(t.TempDir(), fmt.Sprintf("%s-%d.apk", pkg, versionCode))
 	if err := os.WriteFile(p, apk, 0o644); err != nil {
@@ -50,10 +50,9 @@ func lp(parts ...[]byte) []byte {
 	return append(binary.LittleEndian.AppendUint32(nil, uint32(len(body))), body...)
 }
 
-// Sign puts a signing block with one v2 signer holding cert before the
-// zip's central directory and moves the end of central directory's offset
-// past it.
-func Sign(raw, cert []byte) []byte {
+// sign puts a signing block with one v2 signer before the zip's central
+// directory and moves the end of central directory's offset past it.
+func sign(raw, cert []byte) []byte {
 	eocd := bytes.LastIndex(raw, []byte{0x50, 0x4b, 0x05, 0x06})
 	cd := binary.LittleEndian.Uint32(raw[eocd+16:])
 	algo := binary.LittleEndian.AppendUint32(nil, 0x0103)

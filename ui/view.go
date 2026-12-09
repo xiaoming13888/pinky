@@ -2,7 +2,6 @@ package ui
 
 import (
 	"runtime"
-	"time"
 
 	mg "github.com/egoist/mygo/ui"
 
@@ -17,7 +16,6 @@ func iconPNG() []byte { return assets.Icon256 }
 func (a *app) view(c *mg.Context) {
 	p := applyTheme(c)
 	a.buildSeq++
-	a.unseen = c.WindowHidden() || time.Since(a.hidAt) < hideSettle
 	for _, msg := range a.toasts {
 		c.Toast(msg)
 	}
@@ -52,7 +50,6 @@ func (a *app) view(c *mg.Context) {
 	a.updateDialogs(c)
 	a.shotDialog(c)
 	a.removeDialog(c)
-	a.companionDialog(c)
 	a.awayDialog(c)
 	a.awayByHandDialog(c)
 	a.phoneWiFiDialog(c)

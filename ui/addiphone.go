@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -143,8 +142,7 @@ func (a *app) addIPhoneSteps(c *mg.Context) {
 	heading(c, locales.AddPhoneIPhoneTitle(), locales.AddPhoneIPhoneDetail())
 	a.foundBox(c)
 	// Which steps need the cable, while Pinky also uses iPhones over Wi-Fi.
-	usbOnly := d != nil && usbOnlyIPhone(d.Info.OSVersion)
-	wifi := a.settings.IOSWiFi && !usbOnly
+	wifi := a.settings.IOSWiFi
 	onWiFi := d != nil && d.Info.Connection == "wifi"
 
 	if d != nil && d.Info.Setup == driver.SetupUpdate {
@@ -245,11 +243,7 @@ func (a *app) addIPhoneSteps(c *mg.Context) {
 			}
 		})
 		row(iphonePrepare, locales.AddPhoneIPhoneStepPrepare(), func() {
-			if usbOnly {
-				guideText(c, locales.LegacyWDAUSB())
-			} else {
-				guideText(c, locales.AddPhoneIPhoneStepPrepareDetail())
-			}
+			guideText(c, locales.AddPhoneIPhoneStepPrepareDetail())
 			switch d.Info.Setup {
 			case driver.SetupPreparing:
 				guideWaiting(c, locales.AddPhoneIPhoneStepPreparing())
@@ -257,11 +251,6 @@ func (a *app) addIPhoneSteps(c *mg.Context) {
 				// macOS's device service lost it on Wi-Fi (wifi.go).
 				guideProblem(c, locales.LostTitle(d.Info.Name), locales.LostDetail(d.Info.Name))
 				a.restartControls(c, *d, false)
-			case driver.SetupOwnHotspot:
-				// This Mac is on the phone's own Personal Hotspot, where
-				// the device service does not reach it, and a restart does
-				// not help (wifi.go).
-				guideProblem(c, locales.LostHotspotTitle(d.Info.Name), locales.LostHotspotDetail(d.Info.Name))
 			case driver.SetupUnlock:
 				if lockedOnWiFi(*d) {
 					// Pinky connects to it over Wi-Fi once it is unlocked.
@@ -287,22 +276,7 @@ func (a *app) addIPhoneSteps(c *mg.Context) {
 						a.chooseConnection()
 					}
 				})
-			case driver.SetupWDAUSB, driver.SetupWDAExternal:
-				title, text, _ := setupWords(*d, d.Info.Setup, a.canInstallHelper())
-				guideProblem(c, title, text)
-				if d.Info.Setup == driver.SetupWDAExternal {
-					mg.Row(c).Children(func() {
-						if linkButton(c, locales.CheckHelperHow()).Clicked() {
-							openURL(c, legacyWDADocs, func(error) {})
-						}
-					})
-				}
 			case driver.SetupNoDiskImage:
-				if ios16(d.Info.OSVersion) {
-					guideProblem(c, locales.AddPhoneIPhoneNoImageTitle(), locales.AddPhoneIPhoneNoImageLegacy())
-					a.mirrorOffer(c, d.Info.OSVersion)
-					break
-				}
 				// Apple's image comes with Xcode; Pinky does not ship it.
 				if guideOS == "darwin" {
 					guideProblem(c, locales.AddPhoneIPhoneNoImageTitle(), locales.AddPhoneIPhoneNoImageMac())
@@ -317,7 +291,7 @@ func (a *app) addIPhoneSteps(c *mg.Context) {
 				}
 				// The person chose to offer a third-party copy too, after
 				// the official ways and only on a click.
-				a.mirrorOffer(c, d.Info.OSVersion)
+				a.mirrorOffer(c)
 			case driver.SetupDiskImageRefused:
 				// Apple will not sign the image on this computer: trying
 				// it again cannot help, a newer one can.
@@ -334,7 +308,7 @@ func (a *app) addIPhoneSteps(c *mg.Context) {
 				// Apple refuses Xcode's image or one in Pinky's folder, only
 				// on a click.
 				if refusedOffersMirror(d.Info.DiskImage) {
-					a.mirrorOffer(c, d.Info.OSVersion)
+					a.mirrorOffer(c)
 				}
 				guideNote(c, note)
 			case driver.SetupInstallHelper:
@@ -400,16 +374,6 @@ type diskImageDownloader interface {
 	DownloadDiskImage(ctx context.Context, progress func(done, total int64)) error
 }
 
-type legacyDiskImageDownloader interface {
-	LegacyDiskImageMirror(version string) (driver.DiskImageMirror, bool)
-	DownloadLegacyDiskImage(ctx context.Context, version string, progress func(done, total int64)) error
-}
-
-func parseIOSMajor(version string) int {
-	major, _ := strconv.Atoi(strings.SplitN(version, ".", 2)[0])
-	return major
-}
-
 // diskDownload is the download the person started from the steps.
 type diskDownload struct {
 	seq         int64
@@ -426,19 +390,12 @@ var dlSeq atomic.Int64
 // mirrorOffer offers the developer disk image from the third-party mirror:
 // where it comes from and that it is not Apple, a Download button, the
 // progress, and what to do when it fails.
-func (a *app) mirrorOffer(c *mg.Context, version string) {
+func (a *app) mirrorOffer(c *mg.Context) {
 	dl, ok := a.api.(diskImageDownloader)
 	if !ok {
 		return
 	}
 	m, ok := dl.DiskImageMirror()
-	legacy, legacyOK := a.api.(legacyDiskImageDownloader)
-	if parseIOSMajor(version) == 16 {
-		if !legacyOK {
-			return
-		}
-		m, ok = legacy.LegacyDiskImageMirror(version)
-	}
 	if !ok {
 		return
 	}
@@ -468,7 +425,7 @@ func (a *app) mirrorOffer(c *mg.Context, version string) {
 			}
 			mg.Row(c).Children(func() {
 				if button(c, label, btnOpt{}).Clicked() {
-					a.downloadDiskImage(dl, legacy, version)
+					a.downloadDiskImage(dl)
 				}
 			})
 		}
@@ -477,13 +434,13 @@ func (a *app) mirrorOffer(c *mg.Context, version string) {
 
 // downloadDiskImage downloads the image in the background, reporting its
 // progress a few times a second.
-func (a *app) downloadDiskImage(dl diskImageDownloader, legacy legacyDiskImageDownloader, version string) {
+func (a *app) downloadDiskImage(dl diskImageDownloader) {
 	st := &a.add.dl
 	seq := dlSeq.Add(1)
 	*st = diskDownload{seq: seq, running: true}
 	go func() {
 		var last time.Time
-		progress := func(done, total int64) {
+		err := dl.DownloadDiskImage(a.ctx, func(done, total int64) {
 			if now := time.Now(); now.Sub(last) >= 200*time.Millisecond || done == total {
 				last = now
 				a.post(func() {
@@ -492,13 +449,7 @@ func (a *app) downloadDiskImage(dl diskImageDownloader, legacy legacyDiskImageDo
 					}
 				})
 			}
-		}
-		var err error
-		if parseIOSMajor(version) == 16 {
-			err = legacy.DownloadLegacyDiskImage(a.ctx, version, progress)
-		} else {
-			err = dl.DownloadDiskImage(a.ctx, progress)
-		}
+		})
 		a.post(func() {
 			if st.seq == seq {
 				st.running, st.finished, st.err = false, err == nil, err

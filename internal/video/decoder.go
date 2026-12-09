@@ -19,14 +19,12 @@ type DecoderOptions struct {
 	// Threads is the number of software decoding threads; 0 picks one per
 	// core, up to 8. Slice threads only, which add no latency.
 	Threads int
-	// Smooth makes ScaleNV12 scale with bilinear filtering instead of the
-	// faster, slightly blockier fast-bilinear. Convert always filters
-	// bilinearly, and exactly (see NewDecoder).
+	// Smooth scales with bilinear filtering instead of the faster, slightly
+	// blockier fast-bilinear when the picture is shown smaller.
 	Smooth bool
-	// ConvertThreads is the number of threads that convert pictures
-	// (Convert, ScaleNV12); 0 is 2, which halves the time a picture takes
-	// for no more CPU in all (measured on an M4 Pro). Many threads cost
-	// more CPU in all.
+	// ConvertThreads is the number of threads that convert pictures to
+	// RGBA; 0 is 2, which halves the time a picture takes for no more CPU
+	// in all (measured on an M4 Pro). Many threads cost more CPU in all.
 	ConvertThreads int
 }
 
@@ -40,19 +38,16 @@ type Decoder struct {
 	ctx      unsafe.Pointer // AVCodecContext*
 	pkt      unsafe.Pointer // AVPacket*
 	frame    unsafe.Pointer // AVFrame*: the decoded picture, maybe in GPU memory
-	kept     unsafe.Pointer // AVFrame*: the picture Keep kept, a reference to it
 	sw       unsafe.Pointer // AVFrame*: the picture mapped or copied to the CPU
-	dst      unsafe.Pointer // AVFrame*: describes the caller's RGBA image or planes
-	sws      unsafe.Pointer // SwsContext*: scales planes (ScaleNV12, ConvertYUV)
-	rgb      unsafe.Pointer // SwsContext*: converts to RGBA (Convert)
+	dst      unsafe.Pointer // AVFrame*: describes the caller's RGBA image
+	sws      unsafe.Pointer // SwsContext*
 	hwDevice unsafe.Pointer // AVBufferRef*: the hardware device, or nil
 	hwPixFmt int32          // the hardware pixel format, -1 without one
 	hwName   string         // "videotoolbox", "d3d11va", "vaapi"
 
-	retagged bool   // the stream's own color description cannot be converted: see retag
+	asBT709  bool   // the stream's own color description cannot be converted
 	config   []byte // a configuration packet waiting for the next frame
 	have     bool   // frame holds a picture
-	haveKept bool   // kept holds a picture
 	hwFrames int    // pictures that came from the hardware decoder
 	swFrames int    // pictures decoded in software
 	mapFails int    // pictures that could not be mapped and were copied
@@ -119,12 +114,10 @@ func NewDecoder(codec driver.Codec, opt DecoderOptions) (*Decoder, error) {
 	}
 	d.pkt = l.av_packet_alloc()
 	d.frame = l.av_frame_alloc()
-	d.kept = l.av_frame_alloc()
 	d.sw = l.av_frame_alloc()
 	d.dst = l.av_frame_alloc()
 	d.sws = l.sws_alloc_context()
-	d.rgb = l.sws_alloc_context()
-	if d.pkt == nil || d.frame == nil || d.kept == nil || d.sw == nil || d.dst == nil || d.sws == nil || d.rgb == nil {
+	if d.pkt == nil || d.frame == nil || d.sw == nil || d.dst == nil || d.sws == nil {
 		d.Close()
 		return nil, errors.New("video: out of memory")
 	}
@@ -133,18 +126,11 @@ func NewDecoder(codec driver.Codec, opt DecoderOptions) (*Decoder, error) {
 		flags = swsBilinear
 	}
 	l.av_opt_set_int(d.sws, "sws_flags", flags, 0)
-	// Convert's pictures are screenshots, which people compare with the
-	// phone's own: it works out the chroma of every pixel and rounds
-	// exactly. Fast-bilinear's shortcuts left them up to 6 levels off,
-	// most of them darker (#261); this takes 1.4 ms for a 1080×2340
-	// picture on two threads of an M4 Pro.
-	l.av_opt_set_int(d.rgb, "sws_flags", swsBilinear|swsFullChrHInt|swsAccurateRnd, 0)
 	convThreads := opt.ConvertThreads
 	if convThreads <= 0 {
 		convThreads = 2
 	}
 	l.av_opt_set_int(d.sws, "threads", int64(convThreads), 0)
-	l.av_opt_set_int(d.rgb, "threads", int64(convThreads), 0)
 	return d, nil
 }
 
@@ -276,64 +262,18 @@ func (d *Decoder) Receive() (pic Picture, ok bool, err error) {
 		return Picture{}, false, fmt.Errorf("video: picture of %dx%d", w, h)
 	}
 	d.have = true
-	pic = d.describe(d.frame)
-	if pic.Hardware {
+	hw := d.hwPixFmt >= 0 && getInt32(d.frame, frameFormat) == d.hwPixFmt
+	if hw {
 		d.hwFrames++
 	} else {
 		d.swFrames++
 	}
-	return pic, true, nil
-}
-
-// describe describes a decoded picture.
-func (d *Decoder) describe(frame unsafe.Pointer) Picture {
-	pts := getInt64(frame, framePTS)
+	pts := getInt64(d.frame, framePTS)
 	var dur time.Duration
 	if pts != avNoPTS {
 		dur = time.Duration(pts) * time.Microsecond
 	}
-	return Picture{
-		Width:    int(getInt32(frame, frameWidth)),
-		Height:   int(getInt32(frame, frameHeight)),
-		PTS:      dur,
-		Hardware: d.hwPixFmt >= 0 && getInt32(frame, frameFormat) == d.hwPixFmt,
-	}
-}
-
-// Keep keeps the last picture Receive returned until the next Keep or
-// Close, so that ConvertKept can convert it after the decoder went on to
-// later pictures: a caller that decodes a stream as it comes and converts
-// only the picture someone asks for keeps each picture it decodes. It
-// keeps a reference to the picture, not a copy, which costs next to
-// nothing; a hardware picture keeps its GPU surface, one of the few the
-// decoder has to spare.
-func (d *Decoder) Keep() error {
-	if !d.have {
-		return errors.New("video: no picture to keep")
-	}
-	d.l.av_frame_unref(d.kept)
-	d.haveKept = false
-	if r := d.l.av_frame_ref(d.kept, d.frame); r < 0 {
-		return d.l.averror("keep picture", r)
-	}
-	d.haveKept = true
-	return nil
-}
-
-// Kept describes the picture Keep kept; ok is false when there is none.
-func (d *Decoder) Kept() (pic Picture, ok bool) {
-	if !d.haveKept {
-		return Picture{}, false
-	}
-	return d.describe(d.kept), true
-}
-
-// ConvertKept writes the picture Keep kept into dst, as Convert does.
-func (d *Decoder) ConvertKept(dst *image.RGBA) error {
-	if !d.haveKept {
-		return errors.New("video: no kept picture to convert")
-	}
-	return d.convert(d.kept, dst)
+	return Picture{Width: w, Height: h, PTS: dur, Hardware: hw}, true, nil
 }
 
 // Convert writes the last picture Receive returned into dst, scaled to
@@ -343,17 +283,12 @@ func (d *Decoder) Convert(dst *image.RGBA) error {
 	if !d.have {
 		return errors.New("video: no picture to convert")
 	}
-	return d.convert(d.frame, dst)
-}
-
-// convert writes the picture in frame into dst, as Convert says.
-func (d *Decoder) convert(frame unsafe.Pointer, dst *image.RGBA) error {
 	b := dst.Bounds()
 	if b.Min != (image.Point{}) || dst.Stride != 4*b.Dx() || b.Dx() <= 0 || b.Dy() <= 0 || len(dst.Pix) < dst.Stride*b.Dy() {
 		return errors.New("video: Convert needs an image.NewRGBA picture")
 	}
 	l := d.l
-	src, err := d.onCPU(frame)
+	src, err := d.onCPU()
 	if err != nil {
 		return err
 	}
@@ -368,18 +303,18 @@ func (d *Decoder) convert(frame unsafe.Pointer, dst *image.RGBA) error {
 	putInt32(d.dst, frameWidth, int32(b.Dx()))
 	putInt32(d.dst, frameHeight, int32(b.Dy()))
 	putInt32(d.dst, frameFormat, l.pixRGBA)
-	if d.retagged {
-		retag(src)
+	if d.asBT709 {
+		tagBT709(src)
 	}
-	r := l.sws_scale_frame(d.rgb, d.dst, src)
-	if r < 0 && !d.retagged {
+	r := l.sws_scale_frame(d.sws, d.dst, src)
+	if r < 0 && !d.asBT709 {
 		// Some encoders tag their stream with a color description swscale
 		// cannot convert, such as the YCgCo matrix of the Mi 10 Pro's
-		// encoder. Read the pictures as matrixOf says from now on rather
-		// than show nothing.
-		d.retagged = true
-		retag(src)
-		r = l.sws_scale_frame(d.rgb, d.dst, src)
+		// encoder. Read the pictures as BT.709 from now on, as players
+		// do, rather than show nothing.
+		d.asBT709 = true
+		tagBT709(src)
+		r = l.sws_scale_frame(d.sws, d.dst, src)
 	}
 	putPtr(d.dst, frameData, nil)
 	putInt32(d.dst, frameLinesize, 0)
@@ -390,13 +325,13 @@ func (d *Decoder) convert(frame unsafe.Pointer, dst *image.RGBA) error {
 	return nil
 }
 
-// onCPU returns the picture in src (the last picture, or the kept one)
-// where the CPU can read it: src itself, or for a picture of the hardware
-// decoder, its GPU surface mapped for reading where the platform can (no
-// copy on VideoToolbox), else copied to the CPU. The caller unrefs d.sw
-// when it returns that.
-func (d *Decoder) onCPU(src unsafe.Pointer) (unsafe.Pointer, error) {
+// onCPU returns the last picture where the CPU can read it: the decoder's
+// own frame, or for a picture of the hardware decoder, its GPU surface
+// mapped for reading where the platform can (no copy on VideoToolbox),
+// else copied to the CPU. The caller unrefs d.sw when it returns that.
+func (d *Decoder) onCPU() (unsafe.Pointer, error) {
 	l := d.l
+	src := d.frame
 	if d.hwPixFmt < 0 || getInt32(src, frameFormat) != d.hwPixFmt {
 		return src, nil
 	}
@@ -415,15 +350,11 @@ func (d *Decoder) onCPU(src unsafe.Pointer) (unsafe.Pointer, error) {
 	return d.sw, nil
 }
 
-// retag describes a picture whose color description swscale cannot
-// convert as swscale can, keeping its range and pixels: its matrix as the
-// one matrixOf reads it with, and its primaries and transfer as BT.709's.
-// Those two change nothing: Convert's RGBA leaves its own unspecified and
-// scaleInto copies them, so swscale converts neither. A description
-// swscale converts keeps its matrix.
-func retag(frame unsafe.Pointer) {
-	const bt709 = 1 // AVCOL_PRI_BT709 and AVCOL_TRC_BT709
-	putInt32(frame, frameColorspace, colorspaceOf(matrixOf(getInt32(frame, frameColorspace))))
+// tagBT709 relabels a picture's matrix, primaries and transfer as BT.709,
+// keeping its range and pixels.
+func tagBT709(frame unsafe.Pointer) {
+	const bt709 = 1 // AVCOL_SPC_BT709, AVCOL_PRI_BT709 and AVCOL_TRC_BT709
+	putInt32(frame, frameColorspace, bt709)
 	putInt32(frame, frameColorPrim, bt709)
 	putInt32(frame, frameColorTRC, bt709)
 }
@@ -439,8 +370,7 @@ func (d *Decoder) mapFrame(src unsafe.Pointer) int32 {
 }
 
 // Flush drops the pictures the decoder holds, as after a gap in the
-// stream; it decodes again from the next key frame. The picture Keep kept
-// stays.
+// stream; it decodes again from the next key frame.
 func (d *Decoder) Flush() {
 	if !d.closed {
 		d.l.avcodec_flush_buffers(d.ctx)
@@ -462,13 +392,9 @@ func (d *Decoder) Close() {
 		return
 	}
 	d.closed = true
-	d.have, d.haveKept = false, false
 	l := d.l
 	if d.frame != nil {
 		l.av_frame_free(&d.frame)
-	}
-	if d.kept != nil {
-		l.av_frame_free(&d.kept)
 	}
 	if d.sw != nil {
 		l.av_frame_free(&d.sw)
@@ -481,9 +407,6 @@ func (d *Decoder) Close() {
 	}
 	if d.sws != nil {
 		l.sws_free_context(&d.sws)
-	}
-	if d.rgb != nil {
-		l.sws_free_context(&d.rgb)
 	}
 	if d.ctx != nil {
 		l.avcodec_free_context(&d.ctx) // unrefs hw_device_ctx

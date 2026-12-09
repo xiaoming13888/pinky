@@ -200,22 +200,20 @@ type harness struct {
 	url    string
 }
 
-// newHarness starts a core on a demo iPhone, with tune's changes to its
-// options.
-func newHarness(t *testing.T, tune ...func(*Options)) *harness {
+func newHarness(t *testing.T) *harness {
 	t.Helper()
-	return newHarnessLog(t, quiet, tune...)
+	return newHarnessLog(t, quiet)
 }
 
 // newHarnessLog is newHarness with the core logging to log.
-func newHarnessLog(t *testing.T, log *slog.Logger, tune ...func(*Options)) *harness {
+func newHarnessLog(t *testing.T, log *slog.Logger) *harness {
 	t.Helper()
 	dev := demo.NewDevice("iphone", "iPhone", driver.IOS)
 	dev.AddApp(policy.IPhoneApp, "Pinky")
 	h := &harness{dev: dev, api: &model{}}
 	srv := httptest.NewServer(h.api)
 	h.url = srv.URL
-	o := Options{
+	c, err := New(Options{
 		ID:      "iphone",
 		Self:    policy.IPhoneApp,
 		Version: "test",
@@ -223,11 +221,7 @@ func newHarnessLog(t *testing.T, log *slog.Logger, tune ...func(*Options)) *harn
 			MaxBlock: 50 * time.Millisecond, DiscoverEvery: 20 * time.Millisecond},
 		Pilot: pilot.Options{HTTPClient: srv.Client()},
 		Log:   log,
-	}
-	for _, f := range tune {
-		f(&o)
-	}
-	c, err := New(o)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

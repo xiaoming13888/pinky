@@ -80,9 +80,7 @@ func TestDeviceShimDesktop(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// What browseApps read before shim.go: go-ios's own clients, which
-		// ask for every key of every app where browseApps asks for
-		// appAttributes alone; the lists must not differ.
+		// What browseApps read before shim.go: go-ios's own clients.
 		conn, err := installationproxy.New(l.base)
 		if err != nil {
 			t.Fatal(err)

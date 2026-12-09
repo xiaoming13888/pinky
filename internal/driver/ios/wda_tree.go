@@ -85,7 +85,7 @@ type wdaTrees struct {
 	mu       sync.Mutex
 	inflight *treeCall
 	slow     map[string]slowTree // by bundle id
-	lastApp  wdaApp              // the app of the last read that named one, with its process
+	lastApp  string              // the app of the last read that named one
 	ctx      context.Context     // the requests' own, ended by close
 	cancel   context.CancelFunc
 }
@@ -149,8 +149,8 @@ func (t *wdaTrees) slower(app string, at treeLevel, now time.Time) treeLevel {
 }
 
 // sawApp records the app a read named.
-func (t *wdaTrees) sawApp(app wdaApp) {
-	if app.BundleID == "" {
+func (t *wdaTrees) sawApp(app string) {
+	if app == "" {
 		return
 	}
 	t.mu.Lock()
@@ -160,11 +160,6 @@ func (t *wdaTrees) sawApp(app wdaApp) {
 
 // last is the app the last read named.
 func (t *wdaTrees) last() string {
-	return t.shown().BundleID
-}
-
-// shown is the app the last read named, with its process.
-func (t *wdaTrees) shown() wdaApp {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.lastApp

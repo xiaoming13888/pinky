@@ -248,9 +248,6 @@ type Step struct {
 	// From is, for a message, the agent that sent it; empty for the
 	// person's (Message.From).
 	From string
-	// Quoted is, for a message, how many passages of Pinky's reply it
-	// quoted (Message.Quotes). The passages stay out of the log.
-	Quoted int
 }
 
 // maxLog is how many steps Status.Log keeps.
@@ -282,12 +279,6 @@ type Message struct {
 	// From is the agent that handed Pinky the task when it sent the
 	// message (Runner.SteerFor); empty for the person.
 	From string
-	// Quotes are the passages of Pinky's reply the person quoted to
-	// continue the task (ContinueQuoting), in the order they quoted them:
-	// what Text is about. Text may be empty when they wrote nothing else.
-	// The passages are Pinky's own words, which may hold text from the
-	// phone's screen, never the person's: a said note cannot quote them.
-	Quotes []string
 }
 
 // Errors of Start.
@@ -479,7 +470,7 @@ func (ru *run) steer(text, from string) (Message, error) {
 		ru.mu.Unlock()
 		return Message{}, ErrNotRunning
 	}
-	m := ru.addLocked(text, from, nil)
+	m := ru.addLocked(text, from)
 	ru.mu.Unlock()
 	ru.r.notify()
 	return m, nil
@@ -543,18 +534,9 @@ func (r *Runner) pending(device, id string, f func(p []Message, i int) []Message
 // and limits; Status's steps, cost and time keep counting the whole task.
 // The API key is asked for again, as at Start.
 func (r *Runner) Continue(device, text string) error {
-	return r.ContinueQuoting(device, text, nil)
-}
-
-// ContinueQuoting continues the task on a phone as Continue does, with
-// passages of Pinky's reply that the person quoted (Message.Quotes): the
-// model reads them inside the person's message as what it is about, never
-// as the person's words. text may be empty when they quoted something and
-// wrote nothing else; empty passages count as none.
-func (r *Runner) ContinueQuoting(device, text string, quotes []string) error {
-	text, quotes = strings.TrimSpace(text), cleanQuotes(quotes)
+	text = strings.TrimSpace(text)
 	r.mu.Lock()
-	if err := r.continueLocked(device, text, quotes); err != nil {
+	if err := r.continueLocked(device, text); err != nil {
 		r.mu.Unlock()
 		return err
 	}
@@ -563,19 +545,7 @@ func (r *Runner) ContinueQuoting(device, text string, quotes []string) error {
 	return nil
 }
 
-// cleanQuotes trims the passages the person quoted and leaves out the
-// empty ones: nil when none is left.
-func cleanQuotes(quotes []string) []string {
-	var out []string
-	for _, q := range quotes {
-		if q = strings.TrimSpace(q); q != "" {
-			out = append(out, q)
-		}
-	}
-	return out
-}
-
-func (r *Runner) continueLocked(device, text string, quotes []string) error {
+func (r *Runner) continueLocked(device, text string) error {
 	if r.closed {
 		return ErrClosed
 	}
@@ -583,14 +553,13 @@ func (r *Runner) continueLocked(device, text string, quotes []string) error {
 	if ru == nil {
 		return ErrCannotContinue
 	}
-	return r.continueRunLocked(ru, text, "", quotes)
+	return r.continueRunLocked(ru, text, "")
 }
 
 // continueRunLocked continues ru, the last task on its phone (Continue),
-// with a message from the person, with the passages of Pinky's reply they
-// quoted, or from the agent that handed Pinky the task (Message.From). The
-// caller holds r.mu.
-func (r *Runner) continueRunLocked(ru *run, text, from string, quotes []string) error {
+// with a message from the person or from the agent that handed Pinky the
+// task (Message.From). The caller holds r.mu.
+func (r *Runner) continueRunLocked(ru *run, text, from string) error {
 	ru.mu.Lock()
 	switch {
 	case ru.st.Running():
@@ -599,12 +568,12 @@ func (r *Runner) continueRunLocked(ru *run, text, from string, quotes []string) 
 	case !ru.st.Continuable:
 		ru.mu.Unlock()
 		return ErrCannotContinue
-	case text == "" && len(quotes) == 0 && len(ru.st.Pending) == 0:
+	case text == "" && len(ru.st.Pending) == 0:
 		ru.mu.Unlock()
 		return ErrEmpty
 	}
-	if text != "" || len(quotes) > 0 {
-		ru.addLocked(text, from, quotes)
+	if text != "" {
+		ru.addLocked(text, from)
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
 	now := time.Now()
@@ -657,7 +626,7 @@ func (r *Runner) Memories() *Memories { return r.opt.Memories }
 // Keep keeps the i-th note the task on a phone suggested.
 func (r *Runner) Keep(device string, i int) error {
 	return r.decide(device, i, func(s *Suggestion) error {
-		m, err := r.opt.Memories.add(s.Kind, s.Text, screen.App{Name: s.App, ID: s.AppID})
+		m, err := r.opt.Memories.Add(s.Kind, s.Text, s.App)
 		if err != nil {
 			return err
 		}
@@ -752,29 +721,24 @@ type run struct {
 	base Status
 	seq  int             // numbers the person's messages
 	read map[string]bool // the messages the model has read, by id
-	// said are the words the person wrote in the messages the model has
-	// read, without the passages they quoted: with the task, what a said
-	// note may quote.
+	// said are the words of the messages the model has read: with the
+	// task, what a said note may quote.
 	said []string
 
 	// The conversation, kept after the task ends for Continue; carry are
 	// the answers to the calls of the model's last turn that never ran,
-	// for its next request, and carryGuide the guides and notes that were
-	// to follow them.
+	// for its next request, and carryGuide the guides that were to follow
+	// them.
 	m          model
 	tools      []tool
 	carry      []result
 	carryGuide string
 
-	// Of the work goroutine alone, which one stretch at a time runs, for
-	// all of the task's stretches: the app of the last screen, the latest
-	// apps it showed with their ids (noteApp), the guides it has had, and
-	// the person's notes that still wait for the first screen of their
-	// app (notesFor).
+	// Of the work goroutine alone, which one stretch at a time runs: the
+	// app of the last screen, and the guides the task has had, in any of
+	// its stretches.
 	app    screen.App
-	seen   []screen.App
 	guided map[string]bool
-	later  []Memory
 
 	// cancelled is set when the agent that handed Pinky the task
 	// cancelled it: it ends as Cancelled, released as cancelled.
@@ -808,9 +772,9 @@ func (ru *run) stop() {
 
 // addLocked adds a message from the person to those the model has not
 // read. The caller holds ru.mu.
-func (ru *run) addLocked(text, from string, quotes []string) Message {
+func (ru *run) addLocked(text, from string) Message {
 	ru.seq++
-	m := Message{ID: fmt.Sprintf("m%d", ru.seq), Text: text, At: time.Now(), From: from, Quotes: quotes}
+	m := Message{ID: fmt.Sprintf("m%d", ru.seq), Text: text, At: time.Now(), From: from}
 	ru.st.Pending = append(slices.Clone(ru.st.Pending), m)
 	ru.changedLocked()
 	return m
@@ -824,10 +788,9 @@ func (ru *run) takePending() []Message {
 	ru.st.Pending = nil
 	for _, m := range msgs {
 		ru.read[m.ID] = true
-		if m.From == "" && m.Text != "" {
+		if m.From == "" {
 			// The person's own words, which a said note may quote; an
-			// agent's message is not, nor are the passages of Pinky's
-			// reply they quoted (Message.Quotes).
+			// agent's message is not.
 			ru.said = append(ru.said, m.Text)
 		}
 	}
@@ -840,7 +803,7 @@ func (ru *run) takePending() []Message {
 		if m.From != "" {
 			_ = ru.r.opt.Server.AgentSaid(device, m.From, m.Text)
 		} else {
-			_ = ru.r.opt.Server.PersonSaidQuoting(device, m.Text, m.Quotes)
+			_ = ru.r.opt.Server.PersonSaid(device, m.Text)
 		}
 	}
 	ru.logMessages(msgs)
@@ -916,13 +879,7 @@ func (ru *run) work(ctx context.Context) (End, string) {
 	sctx, scancel := context.WithCancel(context.Background())
 	defer scancel()
 	st, ct := sdk.NewInMemoryTransports()
-	// A scheduled run nobody started: an unlock window never unlocks the
-	// phone for it. One the person continued is theirs (attendLocked).
-	unattended := sch != nil && sch.Unattended
 	connect := func(ctx context.Context, t sdk.Transport) error {
-		if unattended {
-			return ru.r.opt.Server.ConnectUnattended(ctx, t, taskID)
-		}
 		return ru.r.opt.Server.ConnectBuiltinTask(ctx, t, taskID)
 	}
 	if ru.req.Agent.Name != "" {
@@ -930,9 +887,7 @@ func (ru *run) work(ctx context.Context) (End, string) {
 		// continues it: its scope, its approval as a new agent, a Stop
 		// that keeps it off the phone.
 		connect = func(ctx context.Context, t sdk.Transport) error {
-			agent := ru.req.Agent
-			agent.Unattended = unattended
-			return ru.r.opt.Server.ConnectFor(ctx, t, agent, taskID)
+			return ru.r.opt.Server.ConnectFor(ctx, t, ru.req.Agent, taskID)
 		}
 	}
 	if err := connect(sctx, st); err != nil {
@@ -1036,17 +991,12 @@ func (ru *run) work(ctx context.Context) (End, string) {
 		ru.mu.Lock()
 		ru.m, ru.tools = m, tools
 		ru.mu.Unlock()
-		// The notes are those the person keeps as the task starts, and go
-		// once: those about an app with its first screen (notesFor), the
-		// others in the first message. A continued task has them in its
-		// conversation already.
+		// The notes go once, in the task's first message: a continued
+		// task has them in its conversation already.
 		var kept string
 		if memory {
-			var first []Memory
-			first, ru.later = splitNotes(ru.r.opt.Memories.List())
-			kept = notes(first)
+			kept = notes(ru.r.opt.Memories.List())
 		}
-		waiting := len(ru.later) > 0
 		text = firstMessage(task, device, res.text, time.Now().In(zone(sch)), kept, ru.guideFor(res.text))
 		if extra := scheduledMessage(sch); extra != "" {
 			text = strings.Replace(text, "</task>\n\n", "</task>\n\n"+extra, 1)
@@ -1054,7 +1004,7 @@ func (ru *run) work(ctx context.Context) (End, string) {
 		text += ru.req.Extra.prompt()
 		if ru.req.Agent.Name != "" {
 			text += "\n\n" + fromAgent(ru.req.Agent.Name)
-			if kept != "" || waiting {
+			if kept != "" {
 				text += "\n\n" + agentNotes
 			}
 		}
@@ -1063,8 +1013,8 @@ func (ru *run) work(ctx context.Context) (End, string) {
 		}
 	} else {
 		m.setKey(key)
-		// Guides and notes the last stretch had no request left to send,
-		// then those of the screen now, if the task has not had them.
+		// Guides the last stretch had no request left to send, then the
+		// guide of the screen now, if the task has not had it.
 		ru.mu.Lock()
 		carried := ru.carryGuide
 		ru.carryGuide = ""
@@ -1089,11 +1039,11 @@ func (ru *run) loop(ctx context.Context, cs *sdk.ClientSession, m model, tools [
 	// rest are the calls of the model's last turn without an answer: when
 	// the task ends before they run, they get one with the next request.
 	var rest []call
-	// guide are the guides and notes of the screens of the last turn
-	// (guideFor), which go after their results as Pinky's own text: not a
-	// tool's result, so they stay when old results are cleared. They are
-	// marked sent as they are found: those the stretch had no request left
-	// for go with the next stretch's first.
+	// guide are the guides of the screens of the last turn, which go
+	// after their results as Pinky's own text: not a tool's result, so
+	// they stay when old results are cleared. A guide is marked sent as
+	// it is found: one the stretch had no request left for goes with the
+	// next stretch's first.
 	var guide []string
 	defer func() {
 		carry := append([]result(nil), results...)
@@ -1118,10 +1068,10 @@ func (ru *run) loop(ctx context.Context, cs *sdk.ClientSession, m model, tools [
 		mctx, mcancel := ru.budget(ctx)
 		t, err := m.send(mctx, results, text)
 		mcancel()
-		// The results and the text, with the guides and notes in it, are in
-		// the conversation now even when the request failed: a continued
-		// task's next request adds to it.
-		results, text, guide = nil, "", nil
+		results, text = nil, ""
+		if err == nil {
+			guide = nil
+		}
 		if t != nil {
 			ru.count(t.usage, cfg)
 		}

@@ -39,9 +39,6 @@ func runDaemon(args []string) error {
 	mirror := fs.Bool("mirror", false, "also show the phones in a web browser at "+webmirror.URL()+"; its secret link is printed to a terminal only")
 	mirrorControl := fs.Bool("mirror-control", false, "with --mirror, also let the browser use the phones; the control link is printed to a terminal only")
 	if err := fs.Parse(args); err != nil {
-		return flagError(err)
-	}
-	if err := wordsUsageError(fs); err != nil {
 		return err
 	}
 	c.Log = newLogger(os.Stderr, *verbose)
@@ -133,10 +130,6 @@ type gatewayConfig struct {
 	// PIN hands out a phone's saved PIN for unlocking from the computer;
 	// nil turns that off (the daemon has no one to confirm it).
 	PIN func(ctx context.Context, deviceID string) (string, error)
-	// UnlockWindowPIN hands out a phone's saved PIN for unlocking it without
-	// asking for a while (gateway.Options.UnlockWindowPIN); nil turns that
-	// off, as for PIN.
-	UnlockWindowPIN func(ctx context.Context, deviceID string, length time.Duration) (string, error)
 	// Crashes is the process's crash capture, for usage statistics.
 	Crashes *telemetry.Crashes
 }
@@ -216,11 +209,10 @@ func startGateway(c gatewayConfig) (*runningGateway, error) {
 		ApprovalTimeout: c.ApprovalTimeout, IdleTimeout: c.IdleTimeout, NoScreenshots: c.NoScreenshots,
 		// Fake phones cannot hurt anything, so agents need no first approval
 		// and socket clients may answer approvals (for scripted tests).
-		TrustNewAgents:  c.Fake,
-		PIN:             c.PIN,
-		UnlockWindowPIN: c.UnlockWindowPIN,
-		TrafficKeys:     trafficKeys(c.Fake),
-		TrafficTailnet:  trafficTailnet(c.Fake),
+		TrustNewAgents: c.Fake,
+		PIN:            c.PIN,
+		TrafficKeys:    trafficKeys(c.Fake),
+		TrafficTailnet: trafficTailnet(c.Fake),
 	})
 	if err != nil {
 		ln.Close()
@@ -244,24 +236,6 @@ func startGateway(c gatewayConfig) (*runningGateway, error) {
 // Serve answers agents and clients on the socket until ctx ends.
 func (r *runningGateway) Serve(ctx context.Context) error {
 	return r.srv.Serve(ctx, r.ln)
-}
-
-// NewToken replaces the agent token, as the person asks in Settings ›
-// Agents › Remote agents: the file first, so nothing changes when that
-// fails, then what the socket and the HTTP endpoint take. Remote agents'
-// sessions end; agents connected over the socket stay, and those that
-// connect again read the new token from the file.
-func (r *runningGateway) NewToken() (string, error) {
-	tok, err := api.NewToken(r.Dirs.TokenFile())
-	if err != nil {
-		return "", err
-	}
-	r.srv.SetToken(tok)
-	if r.Remote != nil {
-		r.Remote.SetToken(tok)
-	}
-	r.log.Info("made a new agent token")
-	return tok, nil
 }
 
 // Close stops the gateway and releases the socket.

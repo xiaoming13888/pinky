@@ -82,11 +82,10 @@ func recheckFor(info driver.Info) time.Duration {
 
 // preparer holds the provider's preparation jobs. Its zero value is ready.
 type preparer struct {
-	mu         sync.Mutex
-	jobs       map[string]*mountJob // by UDID
-	legacyJobs map[string]*mountJob // iOS 16 mounts, by UDID
-	revealed   map[string]entryKey  // the attach the Developer Mode switch was shown for
-	asked      map[string]time.Time // the last pairing request (Windows), by UDID
+	mu       sync.Mutex
+	jobs     map[string]*mountJob // by UDID
+	revealed map[string]entryKey  // the attach the Developer Mode switch was shown for
+	asked    map[string]time.Time // the last pairing request (Windows), by UDID
 	// A phone whose accepted pairing did not reach the record here: the host
 	// id it was stuck with, and the attach it was seen through. Pairing again
 	// would only make the phone ask to be trusted while that record stays. It
@@ -161,9 +160,7 @@ func (pr *preparer) mountState(e goios.DeviceEntry, ownDir string, check func(co
 func (pr *preparer) run(j *mountJob, e goios.DeviceEntry, ownDir string, check func(context.Context, goios.DeviceEntry) (bool, error), done func(), log *slog.Logger) {
 	mount := pr.mountFn
 	if mount == nil {
-		mount = func(ctx context.Context, e goios.DeviceEntry, img diskImage) (mountResult, error) {
-			return mountOn(ctx, e, img, log)
-		}
+		mount = mountOn
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), mountTimeout+time.Minute)
 	defer cancel()
@@ -216,9 +213,8 @@ func (pr *preparer) run(j *mountJob, e goios.DeviceEntry, ownDir string, check f
 // once the phone is unlocked. A locked phone fails at once with
 // errPhoneLocked, so the person is asked to unlock it; so does a phone that
 // locks while its image is being installed, which lockWatch notices
-// within a couple of seconds, rather than after the mount's timeout. log
-// gets mountDiskImage's lines.
-func mountOn(ctx context.Context, e goios.DeviceEntry, img diskImage, log *slog.Logger) (mountResult, error) {
+// within a couple of seconds, rather than after the mount's timeout.
+func mountOn(ctx context.Context, e goios.DeviceEntry, img diskImage) (mountResult, error) {
 	return mountOnWith(ctx, e, img, phoneStateOf, func(ctx context.Context, img diskImage, major int) (mountResult, error) {
 		// The image is 16 MB sent to the phone: see uploadMTU.
 		l, err := dialLinkEntryMTU(ctx, e, uploadMTU)
@@ -226,7 +222,7 @@ func mountOn(ctx context.Context, e goios.DeviceEntry, img diskImage, log *slog.
 			return mountResult{}, err
 		}
 		defer l.Close()
-		return mountDiskImage(ctx, l, img, major, log)
+		return mountDiskImage(ctx, l, img, major)
 	})
 }
 
@@ -302,11 +298,9 @@ func waitForServices(ctx context.Context, e goios.DeviceEntry, check func(contex
 // retryAfter is how long a mount waits before the next try, by what went
 // wrong: soon for what the person fixes in a moment (unlocking), later for
 // what needs more (the network, installing Xcode), and 10 minutes or until
-// the phone reconnects (a new attach starts a new job: mountState) for what
-// trying again cannot fix, such as something in the image's place, where
-// each try would have Apple sign the image and send the phone 17 MB for
-// nothing. A mount that worked is tried again only if the services go
-// missing again (another tool took the image off).
+// the phone reconnects for what trying again cannot fix. A mount that
+// worked is tried again only if the services go missing again (another tool
+// took the image off).
 func retryAfter(err error) time.Duration {
 	if err == nil {
 		return 30 * time.Second
@@ -322,7 +316,7 @@ func retryAfter(err error) time.Duration {
 		return 10 * time.Second
 	case problemNetwork:
 		return 20 * time.Second
-	case problemNewer, problemNotFor, problemInTheWay:
+	case problemNewer, problemNotFor:
 		return 10 * time.Minute
 	case problemRefused:
 		// Not with the same image (mountState), at once with another.
@@ -434,7 +428,6 @@ func readRefusals(ownDir string) map[string]time.Time {
 func (pr *preparer) forget(id string) {
 	pr.mu.Lock()
 	delete(pr.jobs, id)
-	delete(pr.legacyJobs, id)
 	pr.mu.Unlock()
 }
 
@@ -644,12 +637,6 @@ const (
 	devModeWiFiDetail = devModeDetail + " If Developer Mode is not in Privacy & Security, plug the iPhone in once: Pinky can make the switch appear only over a cable."
 	preparingDetail   = "Pinky is preparing the iPhone: it mounts Apple's developer disk image, which takes a few seconds."
 	unlockDetail      = "Unlock the iPhone so Pinky can finish preparing it."
-	// inTheWayDetail is for problemInTheWay. A restart should take off what
-	// another tool mounted (a personalized image does not outlast one below
-	// iOS 27, and one cleared the error for the reporter of GitHub issue
-	// #272, on iOS 27.2), and the reconnect after it has Pinky try again at
-	// once.
-	inTheWayDetail = "Something already sits where the developer disk image goes on the iPhone, such as an image another tool mounted. Quit other iPhone management tools on this computer, then restart the iPhone, unlock it and connect it again. Pinky then mounts the image by itself."
 )
 
 // trustState fills in a phone that does not let this computer read it yet.
@@ -705,8 +692,6 @@ func diskImageState(info driver.Info, j mountJob, ownDir string) driver.Info {
 			info.Detail = fmt.Sprintf("The developer disk image on this computer (from Xcode %s) does not support this iPhone. Update Xcode and open it once.", j.img.Build)
 		case problemNewer:
 			info.Detail = "The iPhone has a newer developer disk image than this computer, and its developer services are missing. Restart the iPhone and connect it again."
-		case problemInTheWay:
-			info.Detail = inTheWayDetail
 		default:
 			info.Detail = "Pinky could not mount the developer disk image: " + lastLine(j.err)
 		}
