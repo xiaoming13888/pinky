@@ -109,7 +109,7 @@ func showStartError(err error, logPath string) {
 		detail += "\n\n" + locales.AppStartLog(logPath)
 	}
 	if !mygo.App.IsPackaged() {
-		mygo.App.SetName("Pinky")
+		mygo.App.SetName("来娱手机")
 	}
 	mygo.App.WhenReady(func() {
 		go func() {

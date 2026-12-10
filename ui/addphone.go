@@ -171,6 +171,10 @@ func (a *app) addChoose(c *mg.Context) {
 		b.Shadow(0, 0, 0, 1, p.accent)
 	}
 	if b.Clicked() {
+		if a.openVirtualPhone() {
+			// The bundled enmulator opened; Pinky's own list stays shut.
+			return
+		}
 		s.step = "virtual"
 		s.snapshot(a)
 	}

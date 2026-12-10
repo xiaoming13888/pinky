@@ -1,13 +1,11 @@
-// Package assets holds Pinky's brand files: the app icons, the tray images
-// and the logo the client shows. See BRAND.md.
+// Package assets holds the brand files: the app icons and the tray images
+// the client shows. See BRAND.md.
+//
+// The sidebar shows the app icon itself (Icon256, Laiyu's), not a redrawn
+// SVG: the mark is Laiyu's icon, and the PNG is the mark.
 package assets
 
 import _ "embed"
-
-// Logo is the 32-point logo, redrawn on the pixel grid, as an SVG.
-//
-//go:embed svg/pinky-32.svg
-var Logo []byte
 
 // TrayTemplate is the macOS menu bar image, black on transparent for the
 // system to tint, at 36 × 36 pixels (18 points at 2×).

@@ -108,5 +108,15 @@ var (
 	icShieldOn   = mingcute("shield_fill")
 	icSlidersOn  = mingcute("settings_6_fill")
 
-	logo = mg.MustParseSVG(assets.Logo)
+	logo = mustDecodeImage(assets.Icon256)
 )
+
+// mustDecodeImage decodes a picture that is part of the program, as
+// MustParseSVG does for SVGs.
+func mustDecodeImage(data []byte) mg.ImageSource {
+	src, err := mg.DecodeImage(data)
+	if err != nil {
+		panic(err)
+	}
+	return src
+}

@@ -11,7 +11,7 @@ Status as of 2026-11-07, branch `claude/desktop-client-380250`. The client was b
 | `ui/demogw/` | The real gateway on `internal/demo`'s phones, with their drawn screens streamed through `video.FrameStream`, and scripted agents that call it as an MCP client would. For `pinky-ui-demo -gateway` and the end-to-end tests. |
 | `internal/video/` | H.264 and HEVC decoding through FFmpeg 9 (libavcodec 63, libavutil 61, libswscale 10) called with purego, VideoToolbox hardware decoding with software fallback, Annex B helpers, a live test stream from the `ffmpeg` command, and a player that decodes on its own goroutine and keeps the newest picture. |
 | `cmd/pinky-ui-demo/` | Runs the client against the fake (`go run ./cmd/pinky-ui-demo`) or the real gateway (`-gateway`), a `bench` subcommand for the video numbers, an `e2e` build tag that links MyGo's automation plugin, and `mygo.json` to package it. |
-| `assets/` | The brand files (SVG sources, `Pinky.icns`, `pinky.ico`, Linux icons, menu bar template images) and `assets.go`, which embeds the four the client draws. `BRAND.md` lists them. |
+| `assets/` | The brand files (SVG sources, `Pinky.icns`, `pinky.ico`, Linux icons, menu bar template images) and `assets.go`, which embeds the three the client draws. `BRAND.md` lists them. |
 
 Screens, after prototype v18 (`*.dc.html`):
 
@@ -285,7 +285,7 @@ Tests: `TestShotLayout` (the split and what the zoom shows), `TestApprovalPanelF
 
 The prototype's colors stay, quiet as they were: neutral grays, indigo for primary buttons, links, switches and the agent's overlay, amber for what needs the person, red for Stop, green for working. The brand appears only where the eye looks for identity:
 
-- **Logo:** the 32-point icon (`pinky-32.svg`, lemon field, phone face, watermelon ring) in the sidebar header, next to the name, right of the window controls. Lemon appears nowhere else.
+- **Logo:** the app icon (`assets.Icon256`, Laiyu's orange field with its white L) in the sidebar header, next to the name, right of the window controls.
 - **Selection:** the selected row of the sidebar, Settings' sections and Activity keeps the prototype's gray fill and gains a 3-point watermelon bar at its start.
 - **Focus:** the keyboard focus ring is watermelon (`#EE4D6C` light, `#FF8A9B` dark; 3.6:1 and 7.6:1 against the background).
 

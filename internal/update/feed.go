@@ -20,10 +20,16 @@ import (
 	"github.com/egoist/mygo/netproxy"
 )
 
-// Repo is the GitHub repository whose releases carry Pinky's builds and
-// the feed, latest.json (docs/RELEASING.md). It must be public: Pinky
+// Repo is the GitHub repository whose releases carry the builds and the
+// feed, latest.json (docs/RELEASING.md). It must be public: the app
 // fetches without credentials.
-const Repo = "DIYgod/pinky"
+//
+// Laiyu's fork points at its own repository, never at DIYgod/pinky: this
+// build must not offer to update itself to upstream Pinky. The fork
+// publishes no releases, so the feed answers 404 and no update is ever
+// offered; Laiyu ships this build's updates itself (the app's updater is
+// also left out, cmd/pinky/app.go).
+const Repo = "xiaoming13888/pinky"
 
 // FeedEnv overrides the feed's URL, for tests and staging feeds, such as
 // http://127.0.0.1:8080/latest.json.

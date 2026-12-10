@@ -1,0 +1,22 @@
+Laiyu-branded fork of Pinky
+============================
+
+This repository is a fork of DIYgod/pinky
+(https://github.com/DIYgod/pinky), used as the phone manager of the Laiyu
+browser ("来娱手机"). It is distributed under the Apache License 2.0; see
+LICENSE.
+
+Changes from upstream Pinky, all under the same license:
+
+- The app is branded Laiyu: its window, sidebar and tray say 来娱手机,
+  and its icons are Laiyu's (scripts/laiyu-icons.py regenerates them from
+  Laiyu's icon). The upstream Pinky mark is gone from the app.
+- It never updates itself to upstream Pinky: the update feed points at
+  this fork (internal/update) and the app's updater is left out
+  (cmd/pinky/app.go). Laiyu ships this build's updates itself.
+- Add phone › Virtual phone opens the bundled enmulator ("来娱虚拟手机")
+  when LAIYU_ENMULATOR_PATH names it, instead of Pinky's own
+  virtual-phone list (ui/enmulator.go).
+
+Upstream Pinky stays Copyright © 2026 DIYgod; this fork's changes are
+Copyright © 2026 Laiyu.

@@ -3659,6 +3659,42 @@ func (msgs Messages) AddPhoneTryAgain() string {
 	return Catalog.Format(msgs.locale, "addPhoneTryAgain", nil)
 }
 
+// AddPhoneVirtualEnmulatorFailed says "Couldn't open 来娱虚拟手机: {error}"
+// in the language the app shows.
+//
+// Add phone: the note when Virtual phone could not open the bundled
+// enmulator (Laiyu's build only). error is why it failed.
+func AddPhoneVirtualEnmulatorFailed(error string) string {
+	return In(i18n.Locale()).AddPhoneVirtualEnmulatorFailed(error)
+}
+
+// AddPhoneVirtualEnmulatorFailed says "Couldn't open 来娱虚拟手机: {error}"
+// in the language of msgs.
+//
+// Add phone: the note when Virtual phone could not open the bundled
+// enmulator (Laiyu's build only). error is why it failed.
+func (msgs Messages) AddPhoneVirtualEnmulatorFailed(error string) string {
+	return Catalog.Format(msgs.locale, "addPhoneVirtualEnmulatorFailed", map[string]any{"error": error})
+}
+
+// AddPhoneVirtualEnmulatorOpened says "Opening 来娱虚拟手机 — create the virtual phone there."
+// in the language the app shows.
+//
+// Add phone: the note after Virtual phone opens the bundled enmulator
+// (Laiyu's build only) instead of Pinky's own virtual-phone list.
+func AddPhoneVirtualEnmulatorOpened() string {
+	return In(i18n.Locale()).AddPhoneVirtualEnmulatorOpened()
+}
+
+// AddPhoneVirtualEnmulatorOpened says "Opening 来娱虚拟手机 — create the virtual phone there."
+// in the language of msgs.
+//
+// Add phone: the note after Virtual phone opens the bundled enmulator
+// (Laiyu's build only) instead of Pinky's own virtual-phone list.
+func (msgs Messages) AddPhoneVirtualEnmulatorOpened() string {
+	return Catalog.Format(msgs.locale, "addPhoneVirtualEnmulatorOpened", nil)
+}
+
 // AddVirtualAndroid says "Android emulators"
 // in the language the app shows.
 //
@@ -12713,18 +12749,18 @@ func (msgs Messages) FlyoutNoPhones() string {
 	return Catalog.Format(msgs.locale, "flyoutNoPhones", nil)
 }
 
-// FlyoutOpenPinky says "Open Pinky"
+// FlyoutOpenPinky says "Open 来娱手机"
 // in the language the app shows.
 //
 // Item of the menu bar icon's menu and row of the menu bar flyout: shows
-// Pinky's main window.
+// 来娱手机's main window.
 func FlyoutOpenPinky() string { return In(i18n.Locale()).FlyoutOpenPinky() }
 
-// FlyoutOpenPinky says "Open Pinky"
+// FlyoutOpenPinky says "Open 来娱手机"
 // in the language of msgs.
 //
 // Item of the menu bar icon's menu and row of the menu bar flyout: shows
-// Pinky's main window.
+// 来娱手机's main window.
 func (msgs Messages) FlyoutOpenPinky() string {
 	return Catalog.Format(msgs.locale, "flyoutOpenPinky", nil)
 }
@@ -12847,18 +12883,18 @@ func (msgs Messages) FlyoutStopAll() string {
 	return Catalog.Format(msgs.locale, "flyoutStopAll", nil)
 }
 
-// FlyoutTrayTooltip says "Pinky · {count, plural, one {# thing needs you} other {# things need you}}"
+// FlyoutTrayTooltip says "来娱手机 · {count, plural, one {# thing needs you} other {# things need you}}"
 // in the language the app shows.
 //
-// The tooltip of Pinky's menu bar icon while approvals, handoffs or locked
-// phones wait for the person.
+// The tooltip of 来娱手机's menu bar icon while approvals, handoffs or
+// locked phones wait for the person.
 func FlyoutTrayTooltip(count int) string { return In(i18n.Locale()).FlyoutTrayTooltip(count) }
 
-// FlyoutTrayTooltip says "Pinky · {count, plural, one {# thing needs you} other {# things need you}}"
+// FlyoutTrayTooltip says "来娱手机 · {count, plural, one {# thing needs you} other {# things need you}}"
 // in the language of msgs.
 //
-// The tooltip of Pinky's menu bar icon while approvals, handoffs or locked
-// phones wait for the person.
+// The tooltip of 来娱手机's menu bar icon while approvals, handoffs or
+// locked phones wait for the person.
 func (msgs Messages) FlyoutTrayTooltip(count int) string {
 	return Catalog.Format(msgs.locale, "flyoutTrayTooltip", map[string]any{"count": count})
 }

@@ -866,7 +866,7 @@ func (a *app) settingsUpdates(c *mg.Context) {
 	u := a.opt.Updates
 	if u == nil {
 		if a.opt.Version != "" {
-			mg.Text(c, "Pinky "+a.opt.Version).FontSize(fsCaption).TextColor(p.ink3)
+			mg.Text(c, "来娱手机 "+a.opt.Version).FontSize(fsCaption).TextColor(p.ink3)
 		}
 		return
 	}

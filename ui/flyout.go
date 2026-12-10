@@ -21,7 +21,7 @@ func (a *app) newTray() {
 	if runtime.GOOS == "darwin" {
 		img, template = assets.TrayTemplate, true
 	}
-	t, err := mygo.NewTray(mygo.TrayOptions{ID: "pinky", Icon: img, IconIsTemplate: template, ToolTip: "Pinky"})
+	t, err := mygo.NewTray(mygo.TrayOptions{ID: "pinky", Icon: img, IconIsTemplate: template, ToolTip: "来娱手机"})
 	if err != nil {
 		a.logWarn("pinky: could not show the tray icon", "err", err)
 		return
@@ -64,7 +64,7 @@ func (a *app) updateTray() {
 		return
 	}
 	n := len(a.needs)
-	tip := "Pinky"
+	tip := "来娱手机"
 	title := ""
 	if n > 0 {
 		tip = locales.FlyoutTrayTooltip(n)

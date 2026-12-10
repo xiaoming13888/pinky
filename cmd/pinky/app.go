@@ -236,7 +236,11 @@ func runApp(args []string) error {
 		AgentToken:      rg.srv.Token,
 		NewAgentToken:   rg.NewToken,
 		Telemetry:       tel,
-		Updates:         upd,
+		// Laiyu's fork leaves updates out: it ships this build's updates
+		// itself, and the fork must never offer upstream Pinky's (the
+		// feed points at the fork, internal/update). A nil Updater also
+		// leaves the Settings update section out (ui/update.go).
+		Updates:         nil,
 		Changelog:       pinky.Changelog,
 		AgentSetup:      agentSetup(dirs),
 		// For phones that refuse installs over USB.

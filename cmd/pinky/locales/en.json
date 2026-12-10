@@ -1174,6 +1174,20 @@
   "@addPhoneTryAgain": {
     "description": "Add phone: the button that looks for the phone again after it needed setup, and that asks for a new QR code after pairing over Wi-Fi failed."
   },
+  "addPhoneVirtualEnmulatorFailed": "Couldn't open 来娱虚拟手机: {error}",
+  "@addPhoneVirtualEnmulatorFailed": {
+    "description": "Add phone: the note when Virtual phone could not open the bundled enmulator (Laiyu's build only). error is why it failed.",
+    "placeholders": {
+      "error": {
+        "type": "String",
+        "example": "file does not exist"
+      }
+    }
+  },
+  "addPhoneVirtualEnmulatorOpened": "Opening 来娱虚拟手机 — create the virtual phone there.",
+  "@addPhoneVirtualEnmulatorOpened": {
+    "description": "Add phone: the note after Virtual phone opens the bundled enmulator (Laiyu's build only) instead of Pinky's own virtual-phone list."
+  },
   "addVirtualAndroid": "Android emulators",
   "@addVirtualAndroid": {
     "description": "Add phone › Virtual phone: the label above the list of Android Virtual Devices."
@@ -4340,9 +4354,9 @@
   "@flyoutNoPhones": {
     "description": "Menu bar flyout: in place of the phones when there are none."
   },
-  "flyoutOpenPinky": "Open Pinky",
+  "flyoutOpenPinky": "Open 来娱手机",
   "@flyoutOpenPinky": {
-    "description": "Item of the menu bar icon's menu and row of the menu bar flyout: shows Pinky's main window."
+    "description": "Item of the menu bar icon's menu and row of the menu bar flyout: shows 来娱手机's main window."
   },
   "flyoutPhoneLabel": "{phone}, {status}",
   "@flyoutPhoneLabel": {
@@ -4382,9 +4396,9 @@
   "@flyoutStopAll": {
     "description": "The menu bar flyout's last row, in red, with its shortcut: stops every agent on every phone at once."
   },
-  "flyoutTrayTooltip": "Pinky · {count, plural, one {# thing needs you} other {# things need you}}",
+  "flyoutTrayTooltip": "来娱手机 · {count, plural, one {# thing needs you} other {# things need you}}",
   "@flyoutTrayTooltip": {
-    "description": "The tooltip of Pinky's menu bar icon while approvals, handoffs or locked phones wait for the person.",
+    "description": "The tooltip of 来娱手机's menu bar icon while approvals, handoffs or locked phones wait for the person.",
     "placeholders": {
       "count": {
         "type": "int",
