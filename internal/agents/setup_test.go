@@ -482,7 +482,7 @@ func TestClaudeDesktop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bundle := filepath.Join(ts.Dir, "Pinky.mcpb")
+	bundle := filepath.Join(ts.Dir, "来娱手机.mcpb")
 	if res.Opened != bundle || len(ts.ran) != 1 || strings.Join(ts.ran[0], " ") != "open -b com.anthropic.claudefordesktop "+bundle {
 		t.Fatalf("result %+v, ran %q", res, ts.ran)
 	}
@@ -589,7 +589,7 @@ func TestClaudeDesktopBundleOnWindows(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ts, asked := setup(t, tc.opener)
 			res, err := ts.Connect(context.Background(), "claude-desktop")
-			bundle := filepath.Join(ts.Dir, "Pinky.mcpb")
+			bundle := filepath.Join(ts.Dir, "来娱手机.mcpb")
 			if err != nil || res.ByHand != bundle || res.Opened != "" || res.Restart != RestartNone || len(ts.ran) != 0 {
 				t.Fatalf("result %+v, error %v, ran %q", res, err, ts.ran)
 			}
@@ -617,7 +617,7 @@ func TestClaudeDesktopBundleOnWindows(t *testing.T) {
 		t.Run("Claude "+tc.name, func(t *testing.T) {
 			ts, _ := setup(t, tc.opener)
 			res, err := ts.Connect(context.Background(), "claude-desktop")
-			bundle := filepath.Join(ts.Dir, "Pinky.mcpb")
+			bundle := filepath.Join(ts.Dir, "来娱手机.mcpb")
 			if err != nil || res.Opened != bundle || res.ByHand != "" || len(ts.ran) != 1 ||
 				strings.Join(ts.ran[0], " ") != "rundll32.exe url.dll,FileProtocolHandler "+bundle {
 				t.Fatalf("result %+v, error %v, ran %q", res, err, ts.ran)

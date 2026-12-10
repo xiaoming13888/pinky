@@ -745,7 +745,7 @@ func TestIPhoneHelperRanOut(t *testing.T) {
 	exp := helperDate()
 	clockAt(t, exp.Add(3*time.Hour))
 	ta, id, opened := helperApp(t)
-	const detail = "The provisioning profile of Pinky on the iPhone ran out"
+	const detail = "The provisioning profile of 来娱手机 on the iPhone ran out"
 	ta.api.SetIPhone(id, driver.Info{State: driver.StateNeedsSetup, Setup: driver.SetupInstallHelper, Detail: detail, HelperExpires: exp})
 	ta.sync()
 	d := ta.iphoneView(t)

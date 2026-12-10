@@ -80,7 +80,7 @@ func TestRemoteAgentsNewToken(t *testing.T) {
 
 	ask()
 	mustHave(t, tt, "Make a new agent token?", "Agents that connect over HTTP with the current token are disconnected",
-		"Agents that start Pinky on this computer read the new token by themselves.")
+		"Agents that start 来娱手机 on this computer read the new token by themselves.")
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}

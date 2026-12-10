@@ -143,7 +143,7 @@ func (s *Session) Files(ctx context.Context, req FilesRequest) *Result {
 	// the computer, which phone_app installs from: list and upload work.
 	fsys, ok := dev.(driver.Files)
 	if !ok && action != "list" && action != "upload" {
-		return g.finish(l, errResult(ErrUnsupported, "%s has no Pinky folder that Pinky can reach, so nothing is copied to or from it; list and upload work on its folder on the computer.", d.name()))
+		return g.finish(l, errResult(ErrUnsupported, "%s has no 来娱手机 folder that 来娱手机 can reach, so nothing is copied to or from it; list and upload work on its folder on the computer.", d.name()))
 	}
 	dir := g.FilesDir(d.id)
 	if dir == "" {
@@ -192,7 +192,7 @@ func (g *Gateway) listOrPull(ctx context.Context, l *lease, action string, fsys 
 	phone, err := fsys.ListFiles(ctx)
 	if err != nil {
 		res := g.filesError(l, err)
-		g.recordFiles(l, args, "Failed: list the phone's Pinky folder", res, start)
+		g.recordFiles(l, args, "Failed: list the phone's 来娱手机 folder", res, start)
 		return res
 	}
 	local, err := listLocal(dir)
@@ -203,7 +203,7 @@ func (g *Gateway) listOrPull(ctx context.Context, l *lease, action string, fsys 
 		files := mergeFiles(phone, local)
 		res := &Result{Status: StatusSettled, Files: files, Folder: dir,
 			Message: fmt.Sprintf("%s on the phone, %s on the computer.", count(len(phone)-dirs(phone), "file"), count(len(local), "file"))}
-		g.recordFiles(l, args, fmt.Sprintf("Listed the phone's Pinky folder (%s)", count(len(phone)-dirs(phone), "file")), res, start)
+		g.recordFiles(l, args, fmt.Sprintf("Listed the phone's 来娱手机 folder (%s)", count(len(phone)-dirs(phone), "file")), res, start)
 		return res
 	}
 	want, missing := pick(phone, paths)
@@ -247,7 +247,7 @@ func (g *Gateway) listLocalOnly(l *lease, dir string, args string, start time.Ti
 		files[i].Where = FileComputer
 	}
 	res := &Result{Status: StatusSettled, Files: files, Folder: dir,
-		Message: fmt.Sprintf("%s on the computer. %s has no Pinky folder; install apps from this folder with phone_app.", count(len(files), "file"), l.dev.name())}
+		Message: fmt.Sprintf("%s on the computer. %s has no 来娱手机 folder; install apps from this folder with phone_app.", count(len(files), "file"), l.dev.name())}
 	g.recordFiles(l, args, fmt.Sprintf("Listed the phone's folder on the computer (%s)", count(len(files), "file")), res, start)
 	return res
 }

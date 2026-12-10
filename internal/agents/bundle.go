@@ -224,7 +224,7 @@ func (s *Setup) openBundle(ctx context.Context, app *bundleApp) (path string, by
 	if err := WriteBundle(&b, o); err != nil {
 		return "", false, err
 	}
-	path = filepath.Join(s.Dir, "Pinky.mcpb")
+	path = filepath.Join(s.Dir, "来娱手机.mcpb")
 	if err := writeFile(path, b.Bytes()); err != nil {
 		return "", false, err
 	}

@@ -62,8 +62,8 @@ func (f *fakeInstaller) swapped() []update.StartOptions {
 }
 
 const (
-	testNotes   = "- Faster mirroring\n- Pinky updates itself"
-	testNotesZh = "- 镜像更快了\n- Pinky 会自己更新"
+	testNotes   = "- Faster mirroring\n- 来娱手机 updates itself"
+	testNotesZh = "- 镜像更快了\n- 来娱手机 会自己更新"
 	// feedDate is when the feed's release came out: 7:30 on 7 November in
 	// Asia/Shanghai, which is still 6 November by UTC and west of it.
 	feedDate = "2026-11-06T23:30:00Z"
@@ -133,10 +133,10 @@ func TestUpdateCardThenUpdateNow(t *testing.T) {
 		t.Fatalf("no release after the check: %+v", ut.upd.rel)
 	}
 	tt := mg.NewTester(ut.view, 1280, 820)
-	if !hasText(tt, "New version available") || !hasText(tt, "Pinky 2026.1107.2") {
+	if !hasText(tt, "New version available") || !hasText(tt, "来娱手机 2026.1107.2") {
 		t.Fatalf("no update card: %q", tt.Texts())
 	}
-	if err := tt.Click("What's new in Pinky 2026.1107.2"); err != nil {
+	if err := tt.Click("What's new in 来娱手机 2026.1107.2"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -147,7 +147,7 @@ func TestUpdateCardThenUpdateNow(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click("Update now Pinky 2026.1107.2"); err != nil {
+	if err := tt.Click("Update now 来娱手机 2026.1107.2"); err != nil {
 		t.Fatal(err)
 	}
 	ut.waitFor(t, "the restart", func() bool { return ut.quits > 0 })
@@ -159,7 +159,7 @@ func TestUpdateCardThenUpdateNow(t *testing.T) {
 		t.Errorf("staged %q", ut.in.staged)
 	}
 	tt.Frame()
-	if !hasText(tt, "Restarting Pinky") {
+	if !hasText(tt, "Restarting 来娱手机") {
 		t.Errorf("the card while restarting: %q", tt.Texts())
 	}
 }
@@ -220,11 +220,11 @@ func TestUpdateNowAsksWhileAnAgentWorks(t *testing.T) {
 	ut.waitFor(t, "the agent's task", func() bool { return ut.anyRunning() })
 	ut.check(t)
 	tt := mg.NewTester(ut.view, 1280, 820)
-	if err := tt.Click("Update now Pinky 2026.1107.2"); err != nil {
+	if err := tt.Click("Update now 来娱手机 2026.1107.2"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !hasText(tt, "Update Pinky now?") || !hasText(tt, "The agent task that runs now stops.") {
+	if !hasText(tt, "Update 来娱手机 now?") || !hasText(tt, "The agent task that runs now stops.") {
 		t.Fatalf("no confirmation: %q", tt.Texts())
 	}
 	if err := tt.Click("Cancel"); err != nil {
@@ -285,12 +285,12 @@ func TestAutomaticUpdateWaitsForUnlockWindow(t *testing.T) {
 	}
 
 	tt := mg.NewTester(ut.view, 1280, 820)
-	if err := tt.Click("Update now Pinky 2026.1107.2"); err != nil {
+	if err := tt.Click("Update now 来娱手机 2026.1107.2"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	want := locales.SentencePair(locales.UpdateConfirmMessage(), locales.UpdateConfirmBusy(locales.UpdateBusyUnlockWindow(uwName)))
-	if !hasText(tt, "Update Pinky now?") || !hasText(tt, want) {
+	if !hasText(tt, "Update 来娱手机 now?") || !hasText(tt, want) {
 		t.Fatalf("no confirmation that says %q: %q", want, tt.Texts())
 	}
 	if err := tt.Click("Cancel"); err != nil {
@@ -315,7 +315,7 @@ func TestAutomaticUpdateWaitsForUnlockWindow(t *testing.T) {
 // offers Update now, and Pinky installs it by itself while idle.
 func TestUpdateOnWindows(t *testing.T) {
 	ut := newUpdateTest(t, fakeapi.Companion)
-	setup := []byte("MZ the installer of Pinky 2026.1107.2")
+	setup := []byte("MZ the installer of 来娱手机 2026.1107.2")
 	h := sha256.Sum256(setup)
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -385,7 +385,7 @@ func TestUpdateWhereItCannotReplaceItself(t *testing.T) {
 	ut.u.Location = update.Location{Method: update.MethodManager, Manager: "Homebrew", Command: "brew upgrade --cask pinky"}
 	ut.check(t)
 	tt := mg.NewTester(ut.view, 1280, 820)
-	if !hasText(tt, "Homebrew installed Pinky; update it there:") || !hasText(tt, "brew upgrade --cask pinky") {
+	if !hasText(tt, "Homebrew installed 来娱手机; update it there:") || !hasText(tt, "brew upgrade --cask pinky") {
 		t.Errorf("Homebrew: %q", tt.Texts())
 	}
 	if hasText(tt, "Update now") {
@@ -393,7 +393,7 @@ func TestUpdateWhereItCannotReplaceItself(t *testing.T) {
 	}
 
 	ut2 := newUpdateTest(t, fakeapi.Companion)
-	ut2.u.Location = update.Location{Method: update.MethodDownload, Problem: "Pinky runs from its disk image. Drag it to Applications and open it from there to get updates automatically."}
+	ut2.u.Location = update.Location{Method: update.MethodDownload, Problem: "来娱手机 runs from its disk image. Drag it to Applications and open it from there to get updates automatically."}
 	var revealed string
 	ut2.reveal = func(p string) { revealed = p }
 	ut2.check(t)
@@ -402,10 +402,10 @@ func TestUpdateWhereItCannotReplaceItself(t *testing.T) {
 		t.Fatal("an automatic update where Pinky cannot replace itself")
 	}
 	tt = mg.NewTester(ut2.view, 1280, 820)
-	if !hasText(tt, "Pinky runs from its disk image") {
+	if !hasText(tt, "来娱手机 runs from its disk image") {
 		t.Errorf("the problem: %q", tt.Texts())
 	}
-	if err := tt.Click("Download Pinky 2026.1107.2"); err != nil {
+	if err := tt.Click("Download 来娱手机 2026.1107.2"); err != nil {
 		t.Fatal(err)
 	}
 	ut2.waitFor(t, "the download", func() bool { return revealed != "" })
@@ -435,7 +435,7 @@ const testChangelog = `# Changelog
 ## 2026.1107.2 (2026-11-07)
 
 - Faster mirroring
-- Pinky updates itself
+- 来娱手机 updates itself
 
 ## 2026.1107.1 (2026-11-06)
 
@@ -448,14 +448,14 @@ func TestWhatsNewAfterAnUpdate(t *testing.T) {
 	ut.u.Change(func(s *update.State) { s.Launched("2026.1107.1") })
 	ut.u.Change(func(s *update.State) { s.Launched("2026.1107.2") }) // the update ran
 	tt := mg.NewTester(ut.view, 1280, 820)
-	if !hasText(tt, "Pinky was updated") || !hasText(tt, "Now 2026.1107.2") {
+	if !hasText(tt, "来娱手机 was updated") || !hasText(tt, "Now 2026.1107.2") {
 		t.Fatalf("no What's new card: %q", tt.Texts())
 	}
 	if err := tt.Click("See what's new"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !hasText(tt, "What's new in Pinky 2026.1107.2") || !hasText(tt, "Pinky updates itself") {
+	if !hasText(tt, "What's new in 来娱手机 2026.1107.2") || !hasText(tt, "来娱手机 updates itself") {
 		t.Errorf("the dialog: %q", tt.Texts())
 	}
 	if hasText(tt, "First release") {
@@ -465,7 +465,7 @@ func TestWhatsNewAfterAnUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if hasText(tt, "Pinky was updated") {
+	if hasText(tt, "来娱手机 was updated") {
 		t.Errorf("the card stays after Close: %q", tt.Texts())
 	}
 	if st := ut.u.State(); st.NotesFrom != "" {
@@ -478,7 +478,7 @@ func TestWhatsNewAfterAnUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !hasText(tt, "Pinky updates itself") {
+	if !hasText(tt, "来娱手机 updates itself") {
 		t.Errorf("Settings' What's new: %q", tt.Texts())
 	}
 }
@@ -504,7 +504,7 @@ func TestWhatsNewInTheAppsLanguage(t *testing.T) {
 	if !hasText(tt, "打字正常了") || !hasText(tt, "2026.1107.3 · "+day) || hasText(tt, "Typing works") {
 		t.Errorf("What's new in Chinese: %q", tt.Texts())
 	}
-	if !hasText(tt, "Pinky updates itself") {
+	if !hasText(tt, "来娱手机 updates itself") {
 		t.Errorf("What's new leaves out the version without Chinese notes: %q", tt.Texts())
 	}
 	if hasText(tt, "第一个版本") {
@@ -533,12 +533,12 @@ func TestCompanionUpdatesWhenThePhoneIsFree(t *testing.T) {
 	ut.updateTick(time.Now()) // looks the companion up
 	ut.waitFor(t, "the companion's state", func() bool { return ut.comp.state["pixel-9"] == driver.CompanionOutdated })
 	tt := mg.NewTester(ut.view, 1280, 820)
-	if !hasText(tt, "Update Pinky on the phone") || !hasText(tt, "Pinky updates it by itself when the phone is free.") {
+	if !hasText(tt, "Update 来娱手机 on the phone") || !hasText(tt, "来娱手机 updates it by itself when the phone is free.") {
 		t.Fatalf("the companion card: %q", tt.Texts())
 	}
 	ut.updateTick(time.Now())
 	tt.Frame()
-	if !hasText(tt, "Updating Pinky on the phone") {
+	if !hasText(tt, "Updating 来娱手机 on the phone") {
 		t.Errorf("the card while updating: %q", tt.Texts())
 	}
 	ut.waitFor(t, "the companion update", func() bool { return !ut.companionUpdating("pixel-9") })
@@ -549,10 +549,10 @@ func TestCompanionUpdatesWhenThePhoneIsFree(t *testing.T) {
 		t.Error("the automatic update went through the person's install")
 	}
 	tt.Frame()
-	if hasText(tt, "Update Pinky on the phone") {
+	if hasText(tt, "Update 来娱手机 on the phone") {
 		t.Errorf("the card stays: %q", tt.Texts())
 	}
-	if !hasText(tt, "Pinky on the phone was updated") || !hasText(tt, "On Pixel 9") {
+	if !hasText(tt, "来娱手机 on the phone was updated") || !hasText(tt, "On Pixel 9") {
 		t.Errorf("no What's new for the companion: %q", tt.Texts())
 	}
 	st := ut.u.State()
@@ -987,8 +987,8 @@ func TestCompanionLineAndCheckupForAnotherKey(t *testing.T) {
 		cs         driver.CompanionState
 		line, text string
 	}{
-		{driver.CompanionPublicKey, "Pinky on the phone needs a reinstall for a security fix", locales.CheckCompanionPublicKey()},
-		{driver.CompanionSignedElsewhere, "Pinky on the phone needs a reinstall to update", locales.CheckCompanionSignedElsewhere()},
+		{driver.CompanionPublicKey, "来娱手机 on the phone needs a reinstall for a security fix", locales.CheckCompanionPublicKey()},
+		{driver.CompanionSignedElsewhere, "来娱手机 on the phone needs a reinstall to update", locales.CheckCompanionSignedElsewhere()},
 	} {
 		t.Run(string(tc.cs), func(t *testing.T) {
 			if got := companionLine(tc.cs); got != tc.line {
@@ -1075,7 +1075,7 @@ func TestSettingsCheckNow(t *testing.T) {
 	ut.opt.OnSettings = func(_, s Settings) { saved = append(saved, s) }
 	ut.page, ut.set.sec = pageSettings, secAdvanced
 	tt := mg.NewTester(ut.view, 1280, 820)
-	if !hasText(tt, "Update automatically") || !hasText(tt, "Pinky 2026.1107.1") {
+	if !hasText(tt, "Update automatically") || !hasText(tt, "来娱手机 2026.1107.1") {
 		t.Fatalf("Settings › Advanced: %q", tt.Texts())
 	}
 	if err := tt.Click("Check now"); err != nil {
@@ -1083,7 +1083,7 @@ func TestSettingsCheckNow(t *testing.T) {
 	}
 	ut.waitFor(t, "the check", func() bool { return !ut.upd.checking })
 	tt.Frame()
-	if !hasText(tt, "Pinky 2026.1107.2 is available.") {
+	if !hasText(tt, "来娱手机 2026.1107.2 is available.") {
 		t.Errorf("after Check now: %q", tt.Texts())
 	}
 	if err := tt.Click("Update automatically"); err != nil {
@@ -1099,7 +1099,7 @@ func TestSettingsCheckNow(t *testing.T) {
 	ut.checkUpdate(true)
 	ut.waitFor(t, "the check", func() bool { return !ut.upd.checking })
 	tt.Frame()
-	if !hasText(tt, "Pinky is up to date") || !hasText(tt, "Up to date. Checked just now.") {
+	if !hasText(tt, "来娱手机 is up to date") || !hasText(tt, "Up to date. Checked just now.") {
 		t.Errorf("up to date: %q", tt.Texts())
 	}
 	// A development build.

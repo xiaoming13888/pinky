@@ -65,13 +65,13 @@ func TestRemoteAgentsTailnet(t *testing.T) {
 
 	set(RemoteTailnet{Name: "macbook.tail1234.ts.net"})
 	ta.waitFor(t, "the serve command", func() bool { tt.Frame(); return hasText(tt, "Agents on your tailnet") })
-	if !hasText(tt, "Command to serve Pinky on your tailnet") || !hasText(tt, "https://macbook.tail1234.ts.net/mcp") || hasText(tt, "Tailnet URL") {
+	if !hasText(tt, "Command to serve 来娱手机 on your tailnet") || !hasText(tt, "https://macbook.tail1234.ts.net/mcp") || hasText(tt, "Tailnet URL") {
 		t.Errorf("the serve command: %q", tt.Texts())
 	}
 
 	set(RemoteTailnet{Name: "macbook.tail1234.ts.net", URL: "https://macbook.tail1234.ts.net/mcp"})
 	ta.waitFor(t, "the tailnet URL", func() bool { tt.Frame(); return hasText(tt, "Tailnet URL") })
-	if hasText(tt, "Agents on your tailnet") || hasText(tt, "Command to serve Pinky on your tailnet") {
+	if hasText(tt, "Agents on your tailnet") || hasText(tt, "Command to serve 来娱手机 on your tailnet") {
 		t.Errorf("the serve command stays once Tailscale serves Pinky: %q", tt.Texts())
 	}
 	if err := tt.Click("Copy the tailnet url"); err != nil {
@@ -101,10 +101,10 @@ func TestRemoteAgentsFunnel(t *testing.T) {
 
 	set(RemoteTailnet{Name: "macbook.tail1234.ts.net", URL: url, Funnel: true, FunnelOff: "tailscale funnel --https=443 off"})
 	ta.waitFor(t, "the public URL", func() bool { tt.Frame(); return hasText(tt, "Public URL (Tailscale Funnel)") })
-	mustHave(t, tt, "Tailscale Funnel serves Pinky here to the whole internet",
-		"Anyone on the internet can reach Pinky at this address, and only the agent token keeps them out.",
-		"click New token", "Turn off Tailscale Funnel", "Command to turn off Tailscale Funnel for Pinky")
-	notShown("Funnel on", "Tailnet URL", "Agents on your tailnet", "Command to serve Pinky on your tailnet", "--bg")
+	mustHave(t, tt, "Tailscale Funnel serves 来娱手机 here to the whole internet",
+		"Anyone on the internet can reach 来娱手机 at this address, and only the agent token keeps them out.",
+		"click New token", "Turn off Tailscale Funnel", "Command to turn off Tailscale Funnel for 来娱手机")
+	notShown("Funnel on", "Tailnet URL", "Agents on your tailnet", "Command to serve 来娱手机 on your tailnet", "--bg")
 	if err := tt.Click("Copy the public url"); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestRemoteAgentsFunnel(t *testing.T) {
 	// over the command.
 	title, ok1 := tt.Find("Turn off Tailscale Funnel")
 	hint, ok2 := tt.Find(locales.RemoteFunnelOffHint())
-	cmd, ok3 := tt.Find("Command to turn off Tailscale Funnel for Pinky")
+	cmd, ok3 := tt.Find("Command to turn off Tailscale Funnel for 来娱手机")
 	if !ok1 || !ok2 || !ok3 || cmd.W == 0 || hint.H == 0 {
 		t.Fatalf("the off command: %v %v %v", title, hint, cmd)
 	}
@@ -128,8 +128,8 @@ func TestRemoteAgentsFunnel(t *testing.T) {
 	// Funnel from `tailscale funnel 7465` running in a terminal.
 	set(RemoteTailnet{Name: "macbook.tail1234.ts.net", URL: url, Funnel: true})
 	ta.waitFor(t, "where Funnel runs", func() bool { tt.Frame(); return hasText(tt, "A tailscale funnel command running in a terminal") })
-	mustHave(t, tt, "Public URL (Tailscale Funnel)", "Anyone on the internet can reach Pinky", "Turn off Tailscale Funnel")
-	notShown("Funnel in a terminal", "Command to turn off Tailscale Funnel for Pinky", "Tailnet URL", "Command to serve Pinky on your tailnet")
+	mustHave(t, tt, "Public URL (Tailscale Funnel)", "Anyone on the internet can reach 来娱手机", "Turn off Tailscale Funnel")
+	notShown("Funnel in a terminal", "Command to turn off Tailscale Funnel for 来娱手机", "Tailnet URL", "Command to serve 来娱手机 on your tailnet")
 
 	// Funnel off: the tailnet URL again.
 	set(RemoteTailnet{Name: "macbook.tail1234.ts.net", URL: url})

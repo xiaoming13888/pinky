@@ -27,7 +27,7 @@ const (
 	// RulePinkyApps refuses to touch Pinky on the phone and the iPhone's
 	// helper (an XCTest runner, see IsPinkyApp), which give Pinky its access
 	// to the phone.
-	RulePinkyApps = "Pinky's own apps"
+	RulePinkyApps = "来娱手机's own apps"
 	// RuleSystemApps refuses to touch apps the phone ships with.
 	RuleSystemApps = "System apps"
 	// RuleFinance and RulePasswords name the bundled rules that block

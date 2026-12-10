@@ -1065,7 +1065,7 @@ const PersonStep = "person_message"
 // youQuoted is the Text of the step of a message from the person that
 // only quotes Pinky's reply, with no words of their own
 // (PersonSaidQuoting).
-const youQuoted = "You quoted Pinky's reply"
+const youQuoted = "You quoted 来娱手机's reply"
 
 // quotesOf are the passages a step of the person's message quoted, read
 // from its Args (PersonSaidQuoting): nil for any other step.

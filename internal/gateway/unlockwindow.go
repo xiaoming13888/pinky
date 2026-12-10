@@ -445,7 +445,7 @@ func (g *Gateway) recordWindowUnlock(l *lease, start, until time.Time, err error
 	case errors.Is(err, driver.ErrLocked):
 		st.Text, st.Status = "Unlocking without asking failed: the phone did not accept the saved PIN. Unlock without asking has ended", "wrong_pin"
 	case errors.Is(err, driver.ErrPINNotEntered):
-		st.Text, st.Status = "Unlocking without asking failed: Pinky could not get to the passcode screen and entered nothing. Unlock without asking has ended", "pin_not_entered"
+		st.Text, st.Status = "Unlocking without asking failed: 来娱手机 could not get to the passcode screen and entered nothing. Unlock without asking has ended", "pin_not_entered"
 	case errors.Is(err, errFirstUnlock):
 		st.Text, st.Status = "Did not unlock without asking: the phone has not been unlocked since it restarted, and that first unlock is yours", string(StatusLocked)
 	case err != nil:

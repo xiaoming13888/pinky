@@ -610,7 +610,7 @@ func (a *app) replayView(c *mg.Context, t gateway.TaskView) {
 func reportHTML(tasks []gateway.TaskView) string {
 	var b strings.Builder
 	esc := html.EscapeString
-	title := "Pinky activity"
+	title := "来娱手机 activity"
 	if len(tasks) == 1 {
 		title = tasks[0].Title
 	}
@@ -637,6 +637,6 @@ func reportHTML(tasks []gateway.TaskView) string {
 		}
 		b.WriteString("</ol></section>")
 	}
-	b.WriteString("<p><small>Exported from Pinky.</small></p>")
+	b.WriteString("<p><small>Exported from 来娱手机.</small></p>")
 	return b.String()
 }

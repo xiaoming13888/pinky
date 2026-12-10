@@ -40,7 +40,7 @@ func TestCheckupOfXiaomiPhone(t *testing.T) {
 	ta.frameUntil(t, tt, "the checkup", func() bool { r := ta.checkupOf("redmi-k80"); return r != nil && r.have })
 	for _, want := range []string{"Checkup: Redmi K80", "2 items to fix", "System: HyperOS 2.0",
 		"Tapping and typing", locales.CheckInputRefused(), locales.CheckInputXiaomi(), locales.CheckInputXiaomiNote(),
-		"Pinky on the phone", locales.CheckCompanionMissing(), "Seeing the screen", "Working in the background", "Wi-Fi"} {
+		"来娱手机 on the phone", locales.CheckCompanionMissing(), "Seeing the screen", "Working in the background", "Wi-Fi"} {
 		if !hasText(tt, want) {
 			t.Errorf("the checkup lacks %q: %q", want, tt.Texts())
 		}
@@ -99,7 +99,7 @@ func TestXiaomiThatRefusesUSBInstalls(t *testing.T) {
 	ta.sync()
 	ta.sel = "redmi-k80"
 	tt := mg.NewTester(ta.view, 1280, 820)
-	ta.frameUntil(t, tt, "the companion card", func() bool { return hasText(tt, "Install Pinky on the phone") })
+	ta.frameUntil(t, tt, "the companion card", func() bool { return hasText(tt, "Install 来娱手机 on the phone") })
 	if hasText(tt, locales.CompanionShowAPK()) || hasText(tt, locales.CompanionByHandHow()) {
 		t.Errorf("the APK shows before an install failed: %q", tt.Texts())
 	}
@@ -139,7 +139,7 @@ func TestXiaomiThatRefusesUSBInstalls(t *testing.T) {
 		t.Errorf("the card after the refusal: %q", tt.Texts())
 	}
 	ta.api.SetInstallError("redmi-k80", nil)
-	if err := tt.Click("Install Pinky on Redmi K80"); err != nil {
+	if err := tt.Click("Install 来娱手机 on Redmi K80"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -259,7 +259,7 @@ func TestAddAndroidSteps(t *testing.T) {
 	if ta.droid.brand != "xiaomi" {
 		t.Errorf("the steps did not switch to Xiaomi's: %q", ta.droid.brand)
 	}
-	for _, want := range []string{"Pinky recognized HyperOS 2.0 on Redmi K80: these are its steps.", "Check the phone",
+	for _, want := range []string{"来娱手机 recognized HyperOS 2.0 on Redmi K80: these are its steps.", "Check the phone",
 		locales.CheckInputXiaomi(), "Done", "Check again"} {
 		if !hasText(tt, want) {
 			t.Errorf("after the phone came online, no %q: %q", want, tt.Texts())

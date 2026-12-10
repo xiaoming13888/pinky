@@ -135,8 +135,8 @@ func TestAddIPhoneStuck(t *testing.T) {
 	}
 
 	ta.api.SetIPhone(id, driver.Info{State: driver.StateNeedsSetup, Setup: driver.SetupDiskImage, Detail: "Pinky could not reach Apple's signing server (gs.apple.com)."})
-	ta.waitFor(t, "the failed mount", func() bool { tt.Frame(); return hasText(tt, "Pinky could not finish this step.") })
-	if !hasText(tt, "gs.apple.com") || !hasText(tt, "Pinky tries again by itself.") {
+	ta.waitFor(t, "the failed mount", func() bool { tt.Frame(); return hasText(tt, "来娱手机 could not finish this step.") })
+	if !hasText(tt, "gs.apple.com") || !hasText(tt, "来娱手机 tries again by itself.") {
 		t.Errorf("the reason or the retry note is missing: %q", tt.Texts())
 	}
 
@@ -152,7 +152,7 @@ func TestAddIPhoneStuck(t *testing.T) {
 			t.Errorf("no %q in %q", want, tt.Texts())
 		}
 	}
-	if hasText(tt, "Pinky tries again by itself.") || hasText(tt, "Pinky could not finish this step.") {
+	if hasText(tt, "来娱手机 tries again by itself.") || hasText(tt, "来娱手机 could not finish this step.") {
 		t.Errorf("a refused image is not one to retry: %q", tt.Texts())
 	}
 	if _, ok := tt.Find("Get Xcode in the App Store"); !ok {
@@ -168,7 +168,7 @@ func TestAddIPhoneStuck(t *testing.T) {
 	refused.DiskImage = &driver.DiskImage{Source: driver.DiskImageFromMirror, Build: "27A5228h", Version: "27.1.5228.8"}
 	ta.api.SetIPhone(id, refused)
 	ta.waitFor(t, "the refused mirror image", func() bool { tt.Frame(); return hasText(tt, "downloaded from the third-party mirror: build 27A5228h") })
-	if !hasText(tt, "Install or update Xcode") || !hasText(tt, "update Pinky once a version with a newer image is out") {
+	if !hasText(tt, "Install or update Xcode") || !hasText(tt, "update 来娱手机 once a version with a newer image is out") {
 		t.Errorf("no word of a newer Xcode or Pinky: %q", tt.Texts())
 	}
 	if hasText(tt, "Or download it from a third-party mirror") {
@@ -176,7 +176,7 @@ func TestAddIPhoneStuck(t *testing.T) {
 	}
 	refused.DiskImage = &driver.DiskImage{Source: driver.DiskImageFromFolder, Build: "17B48", Dir: "/Users/me/Pinky/DeveloperDiskImages/iOS_DDI/Restore"}
 	ta.api.SetIPhone(id, refused)
-	ta.waitFor(t, "the refused image in Pinky's folder", func() bool {
+	ta.waitFor(t, "the refused image in 来娱手机's folder", func() bool {
 		tt.Frame()
 		return hasText(tt, "in /Users/me/Pinky/DeveloperDiskImages/iOS_DDI/Restore: build 17B48, version –")
 	})
@@ -197,7 +197,7 @@ func TestAddIPhoneStuck(t *testing.T) {
 	}
 
 	ta.api.SetIPhone(id, driver.Info{State: driver.StateNeedsSetup, Setup: driver.SetupUnlock})
-	ta.waitFor(t, "the unlock step", func() bool { tt.Frame(); return hasText(tt, "Unlock the iPhone so Pinky can finish.") })
+	ta.waitFor(t, "the unlock step", func() bool { tt.Frame(); return hasText(tt, "Unlock the iPhone so 来娱手机 can finish.") })
 
 	ta.api.SetIPhone(id, driver.Info{State: driver.StateNeedsSetup, Setup: driver.SetupUpdate, OSVersion: "15.7"})
 	ta.waitFor(t, "an old iOS", func() bool { tt.Frame(); return hasText(tt, "needs a newer iOS") })
@@ -445,7 +445,7 @@ func testAddIPhoneDownload(t *testing.T, height int) {
 		says string
 	}{
 		{errors.New("downloading Image.dmg: connection reset"), "The download did not work."},
-		{errors.Join(errors.New("Image.dmg"), driver.ErrDiskImageMismatch), "The mirror's files are not the ones Pinky expects"},
+		{errors.Join(errors.New("Image.dmg"), driver.ErrDiskImageMismatch), "The mirror's files are not the ones 来娱手机 expects"},
 	} {
 		ta.api.SetIPhone(id, noImage)
 		ta.api.SetDownloadError(c.err)

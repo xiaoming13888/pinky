@@ -259,7 +259,7 @@ func TestPhoneFilesUploadRules(t *testing.T) {
 	ig := newIPhoneGateway(t)
 	is, _ := connect(t, ig, "Files")
 	res := is.Files(context.Background(), FilesRequest{Action: "upload", Paths: []string{"cat.png"}, Body: bytes.NewReader([]byte("meow"))})
-	if res.Status != StatusSettled || !strings.HasSuffix(res.Message, "iPhone 17 has no Pinky folder, so it stays on the computer.") {
+	if res.Status != StatusSettled || !strings.HasSuffix(res.Message, "iPhone 17 has no 来娱手机 folder, so it stays on the computer.") {
 		t.Fatalf("upload for an iPhone: %+v", res)
 	}
 	res = is.Files(context.Background(), FilesRequest{Action: "upload", Paths: []string{"build/Tool.ipa"}, Body: bytes.NewReader([]byte("PK"))})

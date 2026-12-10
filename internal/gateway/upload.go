@@ -226,7 +226,7 @@ func nextHint(rel, phone string, canPush bool) string {
 	case canPush:
 		return fmt.Sprintf(`Copy it to the phone with phone_files { action: "push", paths: [%q] }, which the person approves first.`, rel)
 	}
-	return fmt.Sprintf("%s has no Pinky folder, so it stays on the computer.", phone)
+	return fmt.Sprintf("%s has no 来娱手机 folder, so it stays on the computer.", phone)
 }
 
 // receiveText is an upload as steps word it when it did not happen:

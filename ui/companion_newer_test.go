@@ -117,7 +117,7 @@ func TestCompanionReinstallInPlaceSaysDataKept(t *testing.T) {
 // checkup say that the app is a newer build signed with another key, and the
 // checkup offers no button, as nothing Pinky does replaces it.
 func TestCompanionLineAndCheckupForNewerElsewhere(t *testing.T) {
-	const line = "Pinky on the phone is a newer version signed with another key"
+	const line = "来娱手机 on the phone is a newer version signed with another key"
 	if got := companionLine(driver.CompanionNewerElsewhere); got != line {
 		t.Errorf("companionLine = %q, want %q", got, line)
 	}

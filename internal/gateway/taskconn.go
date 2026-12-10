@@ -121,7 +121,7 @@ func refusesSharing(names ...string) (sharingApp, bool) {
 // connection for a task. The caller holds g.mu.
 func switchingLine(d *device) string {
 	if d.switching == wayHelper {
-		return "Switching to Pinky on the iPhone"
+		return "Switching to 来娱手机 on the iPhone"
 	}
 	return "Switching to CoreDevice"
 }
