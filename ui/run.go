@@ -411,10 +411,14 @@ type app struct {
 	tray   *mygo.Tray
 
 	devices []gateway.DeviceView
-	tasks   []gateway.TaskView
-	needs   []gateway.NeedView
-	unlocks map[string]bool // phones with an open unlock need, by id
-	loaded  bool
+	// prevDevices is the device IDs the last refresh saw. A virtual
+	// phone in devices but not here just appeared, and afterRefresh shows
+	// it (autoSelectNewVirtual).
+	prevDevices map[string]bool
+	tasks       []gateway.TaskView
+	needs       []gateway.NeedView
+	unlocks     map[string]bool // phones with an open unlock need, by id
+	loaded      bool
 
 	page      page
 	panelPage page   // the page syncPanel last saw, to sync again when it changes
@@ -841,12 +845,45 @@ func (a *app) afterRefresh(first bool) {
 			a.sel = a.devices[0].Info.ID
 		}
 	}
+	a.autoSelectNewVirtual(first)
 	a.loadPINs()
 	a.noteRefusedPINs()
 	a.setAwake(a.anyRunning())
 	a.setAwayAwake(a.settings.KeepAwakeAway && a.anyAway())
 	a.updateTray()
 	a.syncPanel()
+}
+
+// autoSelectNewVirtual shows a virtual phone the moment it appears: when
+// the person starts a virtual phone, its page pops up in Pinky rather
+// than waiting for them to find it. Any newly appeared emulator counts,
+// not only one Pinky started. It does nothing on the first refresh, when
+// every phone is new, it leaves a physical phone alone, and it leaves the
+// Add phone page alone: that page starts virtual phones itself and shows
+// them running there, with an Open button to go to the phone.
+func (a *app) autoSelectNewVirtual(first bool) {
+	if a.prevDevices == nil {
+		// First sight: nothing can be new yet.
+		first = true
+	}
+	var appeared string
+	if !first && a.page != pageAddPhone {
+		for _, d := range a.devices {
+			if d.Info.Virtual && !a.prevDevices[d.Info.ID] {
+				appeared = d.Info.ID
+				break
+			}
+		}
+	}
+	prev := make(map[string]bool, len(a.devices))
+	for _, d := range a.devices {
+		prev[d.Info.ID] = true
+	}
+	a.prevDevices = prev
+	if appeared != "" {
+		a.selectPhone(appeared)
+		a.showMain()
+	}
 }
 
 // setBackgrounds takes what readBackground read.
