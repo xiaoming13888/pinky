@@ -278,7 +278,19 @@ func (e *Engine) BlockedApps(installed []screen.App) []BlockedApp {
 	}
 	for _, a := range installed {
 		if rule, blocked := e.Blocked(a); blocked {
-			b := BlockedApp{ID: a.ID, Name: a.Name, Rule: rule, Category: e.blockingCategory(a, rule)}
+			name := a.Name
+			// Laiyu branding: the companion app on the phone still
+			// reports its upstream label ("Pinky"), which is signed
+			// with the upstream key and cannot be renamed in place.
+			// Show our own app as "laiyu" in this list, matched by
+			// package id so a third-party app named Pinky is untouched.
+			if IsPinkyScreen(a) {
+				name = "laiyu"
+				if strings.HasSuffix(strings.ToLower(a.ID), ".dev") {
+					name = "laiyu (dev)"
+				}
+			}
+			b := BlockedApp{ID: a.ID, Name: name, Rule: rule, Category: e.blockingCategory(a, rule)}
 			b.ByPerson = b.Category == CatBlocked
 			add(b)
 		}

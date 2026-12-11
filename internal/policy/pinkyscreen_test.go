@@ -107,3 +107,30 @@ func TestXCTestRunnerNotBlocked(t *testing.T) {
 		}
 	}
 }
+
+// Settings › Safety lists the companion app under the Laiyu brand even
+// though the phone still reports its upstream label "Pinky" (the APK is
+// signed with the upstream key and cannot be renamed in place). The
+// mapping is by package id: a third-party app that happens to be named
+// Pinky keeps its name.
+func TestBlockedAppsShowsCompanionAsLaiyu(t *testing.T) {
+	e := Default()
+	got := e.BlockedApps([]screen.App{
+		{ID: "app.pinky.companion", Name: "Pinky"},
+		{ID: "app.pinky.companion.dev", Name: "Pinky (dev)"},
+		{ID: "com.example.pinky", Name: "Pinky"},
+	})
+	names := map[string]string{}
+	for _, b := range got {
+		names[b.ID] = b.Name
+	}
+	if names["app.pinky.companion"] != "laiyu" {
+		t.Errorf("companion listed as %q, want laiyu (all: %+v)", names["app.pinky.companion"], got)
+	}
+	if names["app.pinky.companion.dev"] != "laiyu (dev)" {
+		t.Errorf("dev companion listed as %q, want laiyu (dev)", names["app.pinky.companion.dev"])
+	}
+	if _, ok := names["com.example.pinky"]; ok {
+		t.Errorf("third-party Pinky should not be blocked at all: %+v", got)
+	}
+}
