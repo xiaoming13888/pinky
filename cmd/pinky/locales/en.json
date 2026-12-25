@@ -11180,6 +11180,10 @@
   "@sidebarAddPhone": {
     "description": "The sidebar row that opens Add phone."
   },
+  "sidebarManageVirtualPhones": "Manage virtual phones",
+  "@sidebarManageVirtualPhones": {
+    "description": "The sidebar row under Add phone that opens the virtual phone manager (来娱虚拟手机 in Laiyu's build)."
+  },
   "sidebarAllPhones": "All phones",
   "@sidebarAllPhones": {
     "description": "The sidebar row that shows every phone at once, as live tiles."

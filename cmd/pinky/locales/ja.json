@@ -1857,6 +1857,7 @@
   "shotNone": "スクリーンショットなし",
   "sidebarActivity": "アクティビティ",
   "sidebarAddPhone": "スマホを追加",
+  "sidebarManageVirtualPhones": "仮想スマホを管理",
   "sidebarAllPhones": "すべてのスマホ",
   "sidebarPhoneRow": "{name}、{status}",
   "sidebarPhones": "スマホ",

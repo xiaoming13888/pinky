@@ -1857,6 +1857,7 @@
   "shotNone": "没有截图",
   "sidebarActivity": "活动",
   "sidebarAddPhone": "添加手机",
+  "sidebarManageVirtualPhones": "管理虚拟手机",
   "sidebarAllPhones": "所有手机",
   "sidebarPhoneRow": "{name}，{status}",
   "sidebarPhones": "手机",

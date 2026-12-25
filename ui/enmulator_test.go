@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	mg "github.com/egoist/mygo/ui"
+
 	"github.com/DIYgod/pinky/ui/fakeapi"
 )
 
@@ -95,5 +97,39 @@ func TestAddVirtualPhoneEnmulator(t *testing.T) {
 	}
 	if ta.page != pagePhones {
 		t.Fatalf("page = %v, want phones", ta.page)
+	}
+}
+
+// TestSidebarManageVirtualPhones: the 管理虚拟手机 shortcut under
+// Add phone in the sidebar opens the bundled enmulator, same as
+// Add phone › Virtual phone; without one it opens the virtual list.
+func TestSidebarManageVirtualPhones(t *testing.T) {
+	ta := newTestApp(t, fakeapi.OnePhone)
+	tt := mg.NewTester(ta.view, 1280, 820)
+	t.Setenv(enmulatorEnv, "/opt/laiyu/enmulator/Enmulator")
+	old := startEnmulator
+	started := ""
+	startEnmulator = func(path string) error { started = path; return nil }
+	t.Cleanup(func() { startEnmulator = old })
+	tt.Frame()
+	if err := clickInView(tt, "Manage virtual phones"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if started != "/opt/laiyu/enmulator/Enmulator" {
+		t.Fatalf("started %q, want enmulator", started)
+	}
+	if ta.page != pagePhones {
+		t.Fatalf("page = %v, want phones", ta.page)
+	}
+	// Without a bundled enmulator: Add phone's virtual list.
+	t.Setenv(enmulatorEnv, "")
+	tt.Frame()
+	if err := clickInView(tt, "Manage virtual phones"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if ta.page != pageAddPhone || ta.add.step != "virtual" {
+		t.Fatalf("page = %v step = %q, want add/virtual", ta.page, ta.add.step)
 	}
 }

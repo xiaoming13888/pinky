@@ -115,6 +115,23 @@ func (a *app) sidebar(c *mg.Context) {
 			mg.Icon(c, icPlus).FontSize(iconBody)
 			mg.Text(c, locales.SidebarAddPhone()).FontSize(fsBody)
 		})
+		// 管理虚拟手机: shortcut under Add phone to the virtual
+		// phone manager (Laiyu's bundled 来娱虚拟手机; without it,
+		// Add phone's own virtual-phone list), same target as
+		// Add phone › Virtual phone.
+		manage := phoneRow(c, false).MinHeight(32)
+		if manage.Clicked() {
+			if !a.openVirtualPhone() {
+				a.page = pageAddPhone
+				a.add.reset(a)
+				a.add.step = "virtual"
+				a.add.snapshot(a)
+			}
+		}
+		manage.TextColor(navInk(c, manage, false)).Label(locales.SidebarManageVirtualPhones()).Children(func() {
+			mg.Icon(c, icMonitor).FontSize(iconBody)
+			mg.Text(c, locales.SidebarManageVirtualPhones()).FontSize(fsBody)
+		})
 
 		mg.Spacer(c)
 		a.agentCard(c)

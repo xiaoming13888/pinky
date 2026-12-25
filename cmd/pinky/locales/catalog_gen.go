@@ -31133,6 +31133,22 @@ func (msgs Messages) SidebarAddPhone() string {
 	return Catalog.Format(msgs.locale, "sidebarAddPhone", nil)
 }
 
+// SidebarManageVirtualPhones says "Manage virtual phones"
+// in the language the app shows.
+//
+// The sidebar row under Add phone that opens the virtual phone manager
+// (来娱虚拟手机 in Laiyu's build).
+func SidebarManageVirtualPhones() string { return In(i18n.Locale()).SidebarManageVirtualPhones() }
+
+// SidebarManageVirtualPhones says "Manage virtual phones"
+// in the language of msgs.
+//
+// The sidebar row under Add phone that opens the virtual phone manager
+// (来娱虚拟手机 in Laiyu's build).
+func (msgs Messages) SidebarManageVirtualPhones() string {
+	return Catalog.Format(msgs.locale, "sidebarManageVirtualPhones", nil)
+}
+
 // SidebarAllPhones says "All phones"
 // in the language the app shows.
 //
